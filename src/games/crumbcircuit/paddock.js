@@ -3,6 +3,7 @@ import { badge, sticker } from "./decals.js";
 import { roomGoals } from "./challenges.js";
 import { meta } from "./meta.js";
 import { LIGHTS, raceClock } from "./sim.js";
+import { ultraChoice } from "./power.js";
 import { playerStyles, hudStyles } from "./player-styles.js";
 
 // Extend the existing Arcade buttons in place. The shell still owns controller
@@ -149,11 +150,16 @@ export function paddock(canvas, race, split, difficulty) {
   const observer = new MutationObserver(decorate);
   observer.observe(overlay, { childList: true });
   decorate();
-  let stamp = -1;
+  const sheet = document.getElementById("sheet");
+  const settings = new MutationObserver(() => ultraChoice(sheet));
+  if (sheet) settings.observe(sheet, { childList: true });
+  let stamp = -1,
+    place = 0;
   return {
     frame() {
-      const c = race.cars[race.focus],
-        t = Math.floor(Math.max(0, (c.finishAt || race.tick) - LIGHTS) / 6);
+      const c = race.cars[race.focus];
+      if (race.tick >= LIGHTS && place !== c.place) stage.dataset.ccPlace = place = c.place;
+      const t = Math.floor(Math.max(0, (c.finishAt || race.tick) - LIGHTS) / 6);
       if (stamp === t) return;
       stamp = t;
       value.textContent = raceClock(t * 6).slice(0, -1);
@@ -168,8 +174,10 @@ export function paddock(canvas, race, split, difficulty) {
     },
     dispose() {
       observer.disconnect();
+      settings.disconnect();
       stage.classList.remove("cc");
       delete stage.dataset.ccView;
+      delete stage.dataset.ccPlace;
       clock.remove();
       style.remove();
     },

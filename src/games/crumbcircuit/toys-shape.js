@@ -94,16 +94,18 @@ export const ball = (radius, w = 16, h = 12) => new THREE.SphereGeometry(radius,
 export const lathe = (profile, n = 24) => new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), n);
 
 // A box with softened edges: a subdivided cube pushed onto a rounded core.
+// Above three cuts the extra rows all go into the bend, so large cushions stay round.
 export function block(w, h, d, r = 0.02, n = 3) {
   const geometry = new THREE.BoxGeometry(w, h, d, n, n, n), p = geometry.attributes.position, q = geometry.attributes.normal;
-  const core = new THREE.Vector3(Math.max(0, w / 2 - r), Math.max(0, h / 2 - r), Math.max(0, d / 2 - r));
+  const core = new THREE.Vector3(Math.max(0, w / 2 - r), Math.max(0, h / 2 - r), Math.max(0, d / 2 - r)), bend = (n - 1) / 2;
   const v = new THREE.Vector3(), c = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i);
     // Snap the inner cuts onto the core so flats stay flat and only the rim bends.
     for (const k of ["x", "y", "z"]) {
       const half = { x: w, y: h, z: d }[k] / 2;
-      if (Math.abs(v[k]) < half - 1e-6) v[k] = Math.sign(v[k]) * core[k];
+      const cut = (1 - Math.abs(v[k]) / half) * n / 2; // rows in from the rim
+      if (cut > 1e-4) v[k] = Math.sign(v[k]) * (core[k] + (cut < bend - 1e-4 ? r * Math.tan((1 - cut / bend) * Math.PI / 4) : 0));
     }
     c.copy(v).clamp(core.clone().negate(), core);
     v.sub(c).normalize();

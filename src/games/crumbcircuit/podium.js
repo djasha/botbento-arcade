@@ -23,6 +23,13 @@ export function makePodium(scene, track, two, high) {
   for (const height of [0.13, 0.426, 0.524])
     kit.ring(gold, 0, height, 0, radius, 0.024, undefined, "metal", 80);
   kit.ring("#e84a31", 0, 0.53, 0, radius - 0.076, 0.012, undefined, "satin", 80);
+  // A billiard-green felt top with a hand-sewn hem.
+  kit.cyl("#1f6b66", 0, 0.528, 0, radius - 0.1, 0.012, radius - 0.1, "felt", 80);
+  for (let i = 0; i < 72; i++) {
+    const a = (turn * i) / 72,
+      r = radius - 0.19;
+    kit.oval("#ffe3a4", Math.sin(a) * r, 0.5345, Math.cos(a) * r, 0.034 + r * 0.008, 0.0035, 0.009, [0, a, 0], "fabric", 6);
+  }
   for (let i = 3; i < 54; i++) {
     const a = (turn * i) / 56,
       r = radius - 0.006;

@@ -154,7 +154,7 @@ function porcelain(k, seed) {
       [2.08, 0.44],
       [0.001, 0.31],
     ],
-    "satin",
+    "glaze",
     44,
   );
   for (const [h, r] of [
@@ -163,7 +163,7 @@ function porcelain(k, seed) {
     [2.76, 3.856],
     [3.1, 3.91],
   ])
-    k.ring(glaze, 0, h, 0, r, 0.048, undefined, "satin", 46);
+    k.ring(glaze, 0, h, 0, r, 0.048, undefined, "glaze");
   for (let i = 0; i < 16; i++) {
     const stem = k.group(0, 0, 0, (i * turn) / 16);
     const g = stem.group(0, 1.77, 3.46, [0.44, 0, 0]);
@@ -186,7 +186,7 @@ function porcelain(k, seed) {
 export function breakfast(k, high) {
   cloth(k.group(-12.9, -0.08, -7.55, 0.09));
   porcelain(k.group(-11.86, 0.044, -8.56, 0.19, 1.35), 1);
-  prop(k.group(-9.92, -0.06, -18.96, -0.41, 1.44), "coffee", "#154856", high);
+  prop(k.group(-9.92, -0.06, -18.96, -0.41, 1.44), "coffee", "#2b8b93", high);
   jar(k.group(-17.03, -0.076, -16.82, 0.1, 1.44), "#973433", "#bd8b38");
   spoon(k.group(-6.48, -0.076, -13.1, 0.08, 0.74));
   plant(k.group(-15.51, -0.08, -29, 0.2, 2.83), "#cb7840");
@@ -198,7 +198,7 @@ export function breakfast(k, high) {
   orange(fruit, 3);
   orange(fruit.group(3.1, 0, -1.96, 0.14, 1.14), 5);
   prop(fruit.group(0.45, 0, 2.3, 0.52, 0.71), "citrus");
-  prop(k.group(9.14, -0.024, -4.29, 0.1, 1.17), "blueberries");
+  prop(k.group(9.14, -0.024, -4.29, 0.1, 1.17), "blueberries", null, high);
   jar(k.group(17.1, -0.078, -9.6, 0.39, 1.65), "#91342c", "#205252");
   berry(k.group(-7.67, 0.022, -4.28, -0.38, 1.12), high);
   berry(k.group(-7.15, 0.083, -7.22, -0.27, 0.85), high);
@@ -207,7 +207,7 @@ export function breakfast(k, high) {
   for (let i = 0; i < 12; i++) {
     const side = i % 2 ? -1 : 1;
     const g = k.group(side * (5.89 + rand() * 1.23), -0.047, -(1.3 + i * 1.35), rand() * turn);
-    if (i % 3 === 0) prop(g.group(0, 0, 0, 0.1, 0.51), "blueberries");
+    if (i % 3 === 0) prop(g.group(0, 0, 0, 0.1, 0.51), "blueberries", null, high);
     else crumbs(g, i + 12, high ? 19 : 12);
   }
   // An old sugar bowl on a bread board, beyond the next sweeper.

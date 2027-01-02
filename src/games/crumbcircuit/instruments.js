@@ -1,5 +1,5 @@
 import * as T from "three";
-import { telemetry, lights, callout, raceCall } from "./race-dials.js";
+import * as art from "./race-dials.js";
 import { LIGHTS } from "./sim.js";
 import { paintSurface } from "./surfaces.js";
 
@@ -9,12 +9,15 @@ export function instruments(renderer, race, options) {
   if (!renderer?.isWebGLRenderer || typeof document === "undefined")
     return { panel() {}, draw() {}, dispose() {} };
   const scene = new T.Scene(),
-    camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+    camera = new T.OrthographicCamera(0, 1, 1, 0, 0.1, 10);
   camera.position.z = 2;
   const geometry = new T.PlaneGeometry(1, 1);
   const screens = [];
+  const still = options.reducedMotion;
+  const paints = options.paint ?? ["#fc563b", "#23c1cb"];
+  // Each sheet is drawn at the size it has on screen, so print stays crisp.
   function screen(w, h) {
-    const map = paintSurface(w, h, () => {});
+    const map = paintSurface(2, 2, () => {});
     map.generateMipmaps = false;
     map.minFilter = T.LinearFilter;
     const material = new T.MeshBasicMaterial({
@@ -25,47 +28,107 @@ export function instruments(renderer, race, options) {
       toneMapped: false,
     });
     const mesh = new T.Mesh(geometry, material);
+    mesh.renderOrder = screens.length;
+    mesh.visible = false;
     scene.add(mesh);
     const ctx = map.image.getContext("2d");
-    function place(x, y, width, height, vp) {
+    let scale = 0;
+    function place(x, y, width, height = (width * h) / w, grow = 1) {
       mesh.visible = true;
-      mesh.scale.set((2 * width) / vp.z, (2 * height) / vp.w, 1);
-      mesh.position.set(-1 + (2 * (x + width / 2)) / vp.z, -1 + (2 * (y + height / 2)) / vp.w, 0);
+      const r = renderer.getPixelRatio(),
+        snap = (v) => Math.round(v * r) / r;
+      x = snap(x);
+      y = snap(y);
+      mesh.scale.set(snap(width) * grow, snap(height) * grow, 1);
+      mesh.position.set(x + snap(width) / 2, y + snap(height) / 2, 0);
+    }
+    // Ask for the printed width first. Quarter steps keep a resize rare.
+    function fit(width) {
+      const want = Math.min(3, Math.max(0.5, Math.ceil((4 * width * Math.min(2, globalThis.devicePixelRatio || 1)) / w) / 4));
+      if (want === scale) return panel;
+      scale = want;
+      map.dispose();
+      map.image.width = Math.ceil(w * scale);
+      map.image.height = Math.ceil(h * scale);
+      mesh.name = "";
+      return panel;
     }
     function refresh(key, fn) {
       if (mesh.name === key) return;
       mesh.name = key;
-      ctx.clearRect(0, 0, w, h);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, map.image.width, map.image.height);
+      ctx.scale(scale, scale);
       fn(ctx);
       map.needsUpdate = true;
       // Upload before the world pass so a Canvas copy never interrupts
       // the full-resolution colour resolve between the lens and the dials.
       renderer.initTexture(map);
     }
-    const panel = { place, refresh, mesh, map };
+    const panel = { place, fit, refresh, mesh, map };
     screens.push(panel);
     return panel;
   }
-  const gauges = [screen(540, 180), screen(540, 180)];
-  const radar = screen(320, 270);
-  const countdown = [screen(440, 128), screen(440, 128)];
-  const calls = [screen(612, 96), screen(612, 96)];
+  const two = options.coopMode === "local2p" || options.mode === "botvbot";
+  const felt = screen(160, 136);
+  const pins = two ? [] : Array.from({ length: 6 }, () => screen(24, 24));
+  const gauges = [0, 1].map(() => ({
+    tail: screen(226, 150),
+    dial: screen(150, 150),
+    counter: screen(92, 46),
+    needle: screen(30, 128),
+    shown: 0,
+    tick: 0,
+  }));
+  const countdown = [screen(300, 92), screen(300, 92)];
+  const calls = [screen(400, 80), screen(400, 80)];
+  const said = [{}, {}];
   const desktop = window.matchMedia?.("(pointer:fine) and (min-width:1020px)");
-  const tags = race.two ? [screen(132, 92), screen(132, 92)] : [];
+  const tags = race.two ? [screen(70, 58), screen(70, 58)] : [];
   const tip = new T.Vector3();
   const vp = new T.Vector4();
-  const path = new Path2D();
-  const track = race.track;
-  for (let i = 0; i < 175; i++) {
-    const p = track.sample((track.length * i) / 175);
-    path.lineTo(65 + 2.18 * p.x, 135 + 2.18 * p.z);
+  // Fit whichever course this is onto the felt.
+  const track = race.track,
+    path = new Path2D(),
+    points = Array.from({ length: 175 }, (_, i) => {
+      const { x, z } = track.sample((track.length * i) / 175);
+      return { x, z };
+    });
+  const span = (key) => [Math.min(...points.map((p) => p[key])), Math.max(...points.map((p) => p[key]))];
+  const [x0, x1] = span("x"),
+    [z0, z1] = span("z"),
+    zoom = Math.min(112 / (x1 - x0), 88 / (z1 - z0));
+  const onFelt = (p) => ({ x: 80 + (p.x - (x0 + x1) / 2) * zoom, y: 65 + (p.z - (z0 + z1) / 2) * zoom });
+  for (const p of points) {
+    const q = onFelt(p);
+    path.lineTo(q.x, q.y);
   }
   path.closePath();
-  const fill = "#fffbed",
-    petrol = "#111b30e8",
-    cyan = "#62ffe3",
-    coral = "#ff8159";
-  const two = options.coopMode === "local2p" || options.mode === "botvbot";
+  const line = onFelt(points[0]),
+    next = onFelt(points[2]);
+  const start = { ...line, a: Math.atan2(next.y - line.y, next.x - line.x) };
+
+  function speedo(slot, c, x, y, size) {
+    const g = gauges[slot],
+      k = size / 300,
+      paint = paints[slot] ?? paints[0];
+    const before = race.tick < LIGHTS;
+    const speed = before || c.finishAt ? 0 : c.speed * 3.6;
+    art.tail(g.tail.fit(226 * k), c, race.tick, two, paint);
+    g.tail.place(x + 74 * k, y, 226 * k);
+    g.dial.fit(150 * k).refresh(paint, (ctx) => art.dialFace(ctx, paint));
+    g.dial.place(x, y, 150 * k);
+    art.counter(g.counter.fit(92 * k), Math.round(speed));
+    g.counter.place(x + 29 * k, y + 13 * k, 92 * k);
+    g.needle.fit(30 * k).refresh("needle", art.needle);
+    g.needle.place(x + 60 * k, y + 11 * k, 30 * k);
+    // A light spring, like a real tin needle. It follows the clock of the race.
+    const steps = Math.min(30, Math.max(0, race.tick - g.tick));
+    g.tick = race.tick;
+    g.shown += (speed - g.shown) * (still ? 1 : 1 - 0.8 ** steps);
+    const buzz = !still && c.boost > 0 ? Math.sin(race.tick * 1.9) * 1.1 : 0;
+    g.needle.mesh.rotation.z = art.turn(g.shown + buzz);
+  }
   function panel(slot, view, other) {
     if (race.ended || !race.tick) return;
     const c = race.cars[slot],
@@ -73,59 +136,54 @@ export function instruments(renderer, race, options) {
     renderer.getViewport(vp);
     const w = vp.z,
       h = vp.w;
+    camera.right = w;
+    camera.top = h;
+    camera.updateProjectionMatrix();
     const small = w < 600 || h < 435;
     const stacked = two && vp.x === 0 && (vp.y !== 0 || Math.abs(w - renderer.domElement.clientWidth) < 2);
-    const size = Math.min(two ? 193 : 234, Math.max(102, w * (two ? 0.389 : 0.38)), h * 0.49);
+    const size = two
+      ? Math.min(236, Math.max(130, w * 0.44), h * 0.6)
+      : Math.min(290, Math.max(w < 700 ? 168 : 200, w * 0.2), h * (h < 501 ? 0.44 : 0.56));
+    const tall = size / 2;
     for (const s of screens) s.mesh.visible = false;
-    const gauge = gauges[slot];
-    telemetry(gauge, c, race.tick, t < 0, two);
     const bottomLeft = desktop?.matches || options.device?.() === "gamepad";
-    let x = Math.max(10, w * 0.018),
+    // Line up with the shell's own margins.
+    const edge = Math.min(42, Math.max(14, renderer.domElement.clientWidth * 0.025));
+    let x = edge - 4,
       y;
-    const topBar = w <= 710 && !two ? (h < 443 ? 64 : 99) : Math.min(93, 72 + w * 0.012);
+    // The rosette's tails hang below the bar when the dial sits under it.
+    const hang = two || bottomLeft ? 0 : h < 501 ? 6 : 26;
+    const topBar = w <= 710 && !two ? (h < 443 ? 66 : 106) : Math.min(98, 76 + w * 0.012);
     if (two) {
       // Top and bottom seat HUDs face the divider. In a narrow vertical
       // split put the dials below the toolbar on their own side.
       if (stacked) {
-        y = slot === 0 ? 10 : h - size / 3 - 9;
-        if (slot === 0) x = w - size - 10;
+        y = slot === 0 ? 8 : h - tall - 8;
+        if (slot === 0) x = w - size - edge + 4;
       } else {
-        x = slot === 0 ? 10 : w - size - 10;
-        y = h - size / 3 - (h < 460 ? 62 : topBar);
+        if (slot) x = w - size - edge + 4;
+        y = h - tall - (h < 460 ? 64 : topBar);
       }
     } else {
-      y = bottomLeft ? 27 : h - size / 3 - topBar + 5;
+      y = bottomLeft ? 18 : h - tall - topBar - (w > 710 ? hang : 0) + 4;
     }
-    gauge.place(Math.max(3, Math.min(x, w - size - 3)), Math.max(4, y), size, size / 3, vp);
+    speedo(slot, c, Math.max(3, Math.min(x, w - size - 3)), Math.max(4, y), size);
     if (!two && w >= 820 && h >= 500) {
-      radar.refresh(String(Math.floor(race.tick / 4)), (ctx) => {
-        ctx.lineJoin = "round";
-        ctx.lineWidth = 21;
-        ctx.strokeStyle = "#121a34d4";
-        ctx.stroke(path);
-        ctx.lineWidth = 7;
-        ctx.strokeStyle = "#fff6e2d4";
-        ctx.stroke(path);
-        for (const p of [...race.cars].sort((a, b) => Number(a === c) - Number(b === c))) {
-          const q = track.sample(p.distance),
-            active = p === c;
-          ctx.beginPath();
-          ctx.arc(65 + q.x * 2.18, 135 + q.z * 2.18, active ? 13 : 7, 0, Math.PI * 2);
-          ctx.fillStyle = active ? cyan : race.two && p.slot < 2 ? coral : fill;
-          ctx.fill();
-          ctx.lineWidth = active ? 5 : 3;
-          ctx.strokeStyle = "#172238";
-          ctx.stroke();
-        }
+      const d = Math.min(w * 0.15, 168),
+        left = w - d - edge + 4,
+        foot = options.device?.() === "gamepad" ? 20 : desktop?.matches ? 86 : 170,
+        k = d / 160;
+      felt.fit(d).refresh("felt", (ctx) => art.patch(ctx, 160, 136, path, start));
+      felt.place(left, foot, d);
+      race.cars.forEach((p, i) => {
+        const q = onFelt(track.sample(p.distance)),
+          mine = p === c,
+          s = (mine ? 25 : 16) * k,
+          colour = mine || (race.two && i < 2) ? (paints[i] ?? "#fff6de") : "#8d86a8";
+        pins[i].fit(s).refresh(colour, (ctx) => art.pin(ctx, colour));
+        pins[i].mesh.renderOrder = mine ? 90 : 60 + i;
+        pins[i].place(left + q.x * k - s / 2, foot + (136 - q.y) * k - s / 2, s);
       });
-      const d = Math.min(w * 0.144, 146);
-      radar.place(
-        w - d - 16,
-        options.device?.() === "gamepad" ? 22 : desktop?.matches ? 95 : 165,
-        d,
-        d * 0.844,
-        vp,
-      );
     }
     // Only the other human gets a roof tag. It tracks the actual rendered
     // body, including jumps, through the current camera and scissor.
@@ -146,23 +204,9 @@ export function instruments(renderer, race, options) {
         bottom < h * 0.81
       ) {
         const tag = tags[1 - slot];
-        tag.refresh("P" + (2 - slot), (ctx) => {
-          ctx.fillStyle = petrol;
-          ctx.beginPath();
-          ctx.roundRect(6, 1, 120, 67, 22);
-          ctx.fill();
-          ctx.fillStyle = slot === 0 ? cyan : coral;
-          ctx.beginPath();
-          ctx.moveTo(47, 69);
-          ctx.lineTo(85, 69);
-          ctx.lineTo(66, 91);
-          ctx.fill();
-          ctx.textAlign = "center";
-          ctx.font = "900 48px Arial";
-          ctx.fillText("P" + (2 - slot), 66, 52);
-        });
-        const d = Math.min(small ? 38 : 49, Math.max(31, 51 - distance * 0.55));
-        tag.place(left - d / 2, bottom, d, (d * 92) / 132, vp);
+        const d = Math.min(small ? 40 : 52, Math.max(32, 54 - distance * 0.55));
+        art.pennant(tag.fit(52), 1 - slot, paints[1 - slot]);
+        tag.place(left - d / 2, bottom, d);
       }
     }
     const short = w < 475 || h < 400;
@@ -185,23 +229,31 @@ export function instruments(renderer, race, options) {
           ? w - d - 9
           : (w - d) / 2;
     const safeWidth =
-      (two && !stacked) || (stacked && slot === 1) || narrow ? Math.max(100, w - size - 30) : w;
+      (two && !stacked) || (stacked && slot === 1) || narrow ? Math.max(100, w - size - 24) : w;
     if (t < (c.launch > 0 && c.launch <= 48 ? 41 : 23) && !c.finishAt) {
-      const d = Math.min(w * (two ? 0.41 : 0.52), h * 0.49, 206, safeWidth);
-      const left = sideCall(d);
+      const d = Math.min(w * (two ? 0.44 : 0.56), h * 0.6, 262, safeWidth);
       const plate = countdown[slot];
-      lights(plate, t, c, options.isTouch && (!two || slot === 0));
-      plate.place(left, h - margin - d * 0.291, d, d * 0.291, vp);
+      art.lights(plate.fit(d), t, c, options.isTouch && (!two || slot === 0));
+      plate.place(sideCall(d), h - margin - d * 0.307, d, undefined, pop(slot, "lights" + Math.ceil(-t / 48)));
     } else {
-      const call = raceCall(c, race.tick);
+      const call = art.raceCall(c, race.tick);
       if (call) {
-        const d = Math.min(w * (two ? 0.44 : 0.57), h * 0.67, short ? 186 : 240, safeWidth);
-        const left = sideCall(d);
+        const d = Math.min(w * (two ? 0.5 : 0.62), h * 0.8, short ? 224 : 330, safeWidth);
         const plate = calls[slot];
-        callout(plate, call, c.combo);
-        plate.place(left, h - margin - d * 0.157 - 6, d, d * 0.157, vp);
-      }
+        art.callout(plate.fit(d), call, c.combo);
+        plate.place(sideCall(d), h - margin - d * 0.2 - 4, d, undefined, pop(slot, call[0] + c.combo));
+      } else said[slot].key = "";
     }
+  }
+  // Stickers land with a small slap.
+  function pop(slot, key) {
+    const last = said[slot];
+    if (last.key !== key) {
+      last.key = key;
+      last.at = race.tick;
+    }
+    const left = Math.max(0, 1 - (race.tick - last.at) / 8);
+    return still ? 1 : 1 + 0.16 * left * left;
   }
   function draw() {
     if (race.ended || !race.tick) return;
