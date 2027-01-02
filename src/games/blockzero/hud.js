@@ -3,7 +3,7 @@ import { selectorStyle, styleSelectors } from "./selectors.js";
 import { mapNames } from "./maps/catalog.js";
 import { BREAK_SECONDS, playerCap, choices, playlists, squads, isBattle, defaultSquad } from "./rules.js";
 import { drawMapBlueprint } from "./map-blueprint.js";
-import { BADGED, COMBAT_MEDALS, createBannerQueue, createMedalQueue, crest, medalDetail, medalIcon, medalTriggers } from "./medals.js";
+import { BADGED, COMBAT_MEDALS, createBannerQueue, createMedalQueue, crest, medalDetail, medalTriggers } from "./medals.js";
 import { killcam } from "./spectator.js";
 import { ACHIEVEMENT_XP, ACHIEVEMENTS, CAMOS } from "./awards.js";
 import { MODES, SKY, STREAKS } from "./sim.js";
@@ -59,6 +59,39 @@ export function createKillChain() {
     },
   };
 }
+// Combat medals, struck in metal: a faceted hexagon lit from the upper left, enamel, and an emblem in two tones.
+// The letters are the ramp: a to e from the lit edge to the shade, f and g the enamel, h i j the emblem. The sheet below gives each tier its colours.
+const TIERS={headshot:"gold",firstblood:"gold",blade:"thermal",vehicle:"cyan",skydrop:"cyan",squadwipe:"emerald",longshot:"emerald"};
+const ALLOYS={gold:"#ffd257",thermal:"#ff7a2e",cyan:"#5fdcff",emerald:"#45f0a4"};
+/** The metal a medal is struck in. Kill streaks are the prestige tier and keep the colour of their own. */
+export const medalTier=id=>TIERS[id]??"prestige";
+export const medalTone=id=>ALLOYS[TIERS[id]]??COMBAT_MEDALS[id].tone;
+const wing={
+  gold:"M15 21 2 13Q4 23 14 27ZM14 29 0 25Q3 34 14 35ZM14 37 3 37Q7 44 15 43Z",
+  thermal:"M15 17 8 4Q7 14 1 20 6 20 4 30 8 29 7 39 11 38 15 47Z",
+  cyan:"M15 19H1L6 26H15ZM15 29H4L8 36H15ZM15 39H8L11 45H15Z",
+  emerald:"M15 15 3 24V40L15 49V43L8 37V27L15 21Z",
+  prestige:"M15 17 1 4Q1 17 13 24ZM14 26 0 17Q1 28 13 32ZM14 34 0 30Q3 39 14 40ZM15 42 4 42Q8 48 16 47Z"
+};
+const skullArt=(at="")=>'<g'+at+'><path class="h" d="M42 16c-8.2 0-13.5 5.2-13.5 12.2 0 4.1 1.7 7 4.2 8.9V42q0 2.6 2.6 2.6h13.4q2.6 0 2.6-2.6v-4.9c2.5-1.9 4.2-4.8 4.2-8.9C55.5 21.2 50.2 16 42 16Z"/>'+
+  '<path class="i" d="M42 16c8.2 0 13.5 5.2 13.5 12.2 0 4.1-1.7 7-4.2 8.9V42q0 2.6-2.6 2.6H42Z"/><path class="j" d="m32.3 28.6 7.4 2.7q-.2 5.4-4 5.4-4 0-3.4-8.1ZM51.7 28.6l-7.4 2.7q.2 5.4 4 5.4 4 0 3.4-8.1ZM42 34.8l-2.2 4.4h4.4ZM37.3 41h1.8v3.6h-1.8ZM41.1 41h1.8v3.6h-1.8ZM44.9 41h1.8v3.6h-1.8Z"/></g>';
+const EMBLEMS={
+  headshot:'<path class="i" d="M40.6 9.5h2.8v9h-2.8ZM40.6 46h2.8v8.5h-2.8ZM23 30.6h7v2.8h-7ZM54 30.6h7v2.8h-7Z"/>'+skullArt(' transform="translate(5 4) scale(.88)"'),
+  firstblood:'<path fill="#ff3350" d="M42 10.5c7.4 11 12.6 17 12.6 24.6a12.6 12.6 0 0 1-25.2 0C29.4 27.5 34.6 21.5 42 10.5Z"/><path fill="#a80c2b" d="M42 10.5c7.4 11 12.6 17 12.6 24.6A12.6 12.6 0 0 1 42 47.7Z"/><path class="h" d="m37.4 30.2 5-3.8h2v14h2.8v3.1h-9v-3.1h2.8v-9.2l-2.2 1.6Z"/>',
+  blade:'<path fill="#ff4a1c" d="M28.5 33Q28 22 38 13q-1 7 4.5 8Q46 17 45.5 11q6.5 8 1.5 17L33 41Z"/><path class="h" d="M33 38Q47 29 58.5 13.5 51 30 34.8 40Z"/><path class="i" d="M34.8 40Q51 30 58.5 13.5 56 30.5 36.7 42Z"/><path class="a" d="m30 36.5 8.3 8.3-2.3 2.3-8.3-8.3Z"/><path class="c" d="m31.3 42.3 1.7 1.7-5.2 4.4-1.7-1.7Z"/>',
+  vehicle:'<path class="i" opacity=".5" d="m42 11 3.7 6.6L52 13l.3 7.6 7.7-1.3-3.3 7 7.3 2.6-5.7 5 5 5H20.7l5-5-5.7-5 7.3-2.6-3.3-7 7.7 1.3L32 13l6.3 4.6Z"/><path class="h" d="M34.5 22h15l4 8.2 2.7 1.8v10H27.8V32l2.7-1.8Z"/><path class="i" d="M42 22h7.5l4 8.2 2.7 1.8v10H42Z"/><path class="j" d="M36 24.3h12l2.6 5.9H33.4ZM36.5 34.5h11v1.7h-11ZM36.5 37.7h11v1.7h-11Z"/><path fill="#ffe9a8" d="M29.8 33.8h4.7v3.4h-4.7ZM49.5 33.8h4.7v3.4h-4.7Z"/><path class="b" d="M29 42.8h5.6V47H29ZM49.4 42.8H55V47h-5.6Z"/>',
+  skydrop:'<path class="h" d="M23.5 30C24 19 32 12.5 42 12.5S60 19 60.5 30q-4.6-3.4-9.2 0-4.7-3.4-9.3 0-4.6-3.4-9.3 0-4.6-3.4-9.2 0Z"/><path class="i" d="M42 12.5c-6 3-9 9-9.3 17.5q4.7-3.4 9.3 0ZM51.3 30C51 21.5 48 15.5 42 12.5 52 12.5 60 19 60.5 30q-4.6-3.4-9.2 0Z"/><path fill="none" stroke="var(--g1)" stroke-width="1.3" d="M24 30.5 40 45M60 30.5 44 45M32.8 30.5 41 45M51.2 30.5 43 45"/><path class="h" d="M42 41.5 36.5 47l5.5 5.5Z"/><path class="i" d="M42 41.5 47.5 47 42 52.5Z"/>',
+  squadwipe:'<g opacity=".78">'+skullArt(' transform="translate(6.7 8.6) scale(.58)"')+skullArt(' transform="translate(28.6 8.6) scale(.58)"')+'</g><path class="f" d="M42 23c-7 0-11.3 4.5-11.3 10.4 0 3.3 1.3 5.6 3.3 7.3V49h16v-8.3c2-1.7 3.3-4 3.3-7.3C53.3 27.5 49 23 42 23Z"/>'+skullArt(' transform="translate(11.3 12.4) scale(.73)"'),
+  longshot:'<path class="i" opacity=".42" d="M42 32V17a15 15 0 0 1 15 15Z"/><path class="h" fill-rule="evenodd" d="M42 15.5a16.5 16.5 0 1 1 0 33 16.5 16.5 0 0 1 0-33Zm0 3.2a13.3 13.3 0 1 0 0 26.6 13.3 13.3 0 0 0 0-26.6Z"/><path class="i" d="M40.9 11h2.2v15h-2.2ZM40.9 38h2.2v15h-2.2ZM23.5 30.9H36v2.2H23.5ZM48 30.9h12.5v2.2H48ZM38.5 41h7v1.5h-7ZM39.3 44.5h5.4V46h-5.4Z"/><path fill="#ff5147" d="m42 28.3 3.7 3.7-3.7 3.7-3.7-3.7Z"/>',
+  bloodthirsty:'<path class="i" d="M30 15.5c7 10.54 6 23.46-1 34 11-9.86 12-23.46 1-34ZM39.5 11.5c7 13.02 6 28.98-1 42 11-12.18 12-28.98 1-42ZM49 15.5c7 10.54 6 23.46-1 34 11-9.86 12-23.46 1-34Z"/><path class="h" d="M30 15.5c7 10.54 6 23.46-1 34 9-10.54 9.5-23.8 1-34ZM39.5 11.5c7 13.02 6 28.98-1 42 9-13.02 9.5-29.4 1-42ZM49 15.5c7 10.54 6 23.46-1 34 9-10.54 9.5-23.8 1-34Z"/>',
+  merciless:[0,8,16].map(y=>'<path class="h" d="M28 '+(24+y)+' 42 '+(13.5+y)+'v6.5L28 '+(30.5+y)+'Z"/><path class="i" d="M56 '+(24+y)+' 42 '+(13.5+y)+'v6.5L56 '+(30.5+y)+'Z"/>').join(""),
+  unstoppable:'<path class="h" d="M42 33V14l-4.7 12.5ZM42 33 60 27.1l-13.3-.6ZM42 33l11.2 15.4-3.6-13ZM42 33 30.8 48.4 42 41ZM42 33l-18-5.9 10.4 8.3Z"/><path class="i" d="M42 33V14l4.7 12.5ZM42 33l18-5.9-10.4 8.3ZM42 33l11.2 15.4L42 41ZM42 33 30.8 48.4l3.6-13ZM42 33l-18-5.9 13.3-.6Z"/>'
+};
+/** One medallion. A medal without an emblem of its own keeps its line glyph in the same metal. */
+export const emblem=id=>'<svg aria-hidden="true" viewBox="0 0 84 64"><g class="w"><path d="'+wing[medalTier(id)]+'"/><path transform="matrix(-1 0 0 1 84 0)" d="'+wing[medalTier(id)]+'"/></g>'+
+  '<path fill="#04070b" d="M42 1.2 68.7 16.6V47.4L42 62.8 15.3 47.4V16.6Z"/><path class="a" d="M16.9 17.5 42 3v6.5L22.5 20.75Z"/><path class="b" d="m42 3 25.1 14.5-5.6 3.25L42 9.5Z"/><path class="d" d="M67.1 17.5v29l-5.6-3.25v-22.5Z"/>'+
+  '<path class="e" d="M67.1 46.5 42 61v-6.5l19.5-11.25Z"/><path class="d" d="M42 61 16.9 46.5l5.6-3.25L42 54.5Z"/><path class="c" d="M16.9 46.5v-29l5.6 3.25v22.5Z"/><path class="f" d="M42 9.5 61.5 20.75v22.5L42 54.5 22.5 43.25v-22.5Z"/><path class="g" d="M42 9.5 61.5 20.75v3.5l-39 16.5v-20Z"/>'+
+  (EMBLEMS[id]??'<g transform="translate(26 16)" fill="none" stroke="var(--g1)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">'+COMBAT_MEDALS[id].glyph+'</g>')+'</svg>';
 const pingKinds = {
   move: ["MOVE","#5effb9"], vehicle: ["VEHICLE","#53eaff"], danger: ["ENEMY","#ff385a"]
 };
@@ -612,6 +645,196 @@ export function createHud(root,{label,touch,on={}}) {
             & .talk.open .calls button{min-height:34px}
           }
         }
+        /* Medals, multi-kills and the results. One slash, leaning twenty degrees, runs through all three. */
+        .bz.hud{
+          & [data-tier=gold]{--m1:#fff6cf;--m2:#ffdc82;--m3:#dfa338;--m4:#a56c18;--m5:#6a400c;--e1:#201404;--e2:#553810;--g1:#fffbe8;--g2:#ffc945;--g3:#2a1903}
+          & [data-tier=thermal]{--m1:#ffe3bd;--m2:#ffa256;--m3:#e5551d;--m4:#9c2410;--m5:#570f0a;--e1:#240705;--e2:#65190b;--g1:#fff6da;--g2:#ffab3d;--g3:#2b0805}
+          & [data-tier=cyan]{--m1:#effcff;--m2:#a4ebff;--m3:#48b3dd;--m4:#1f6c99;--m5:#103c5c;--e1:#051927;--e2:#0f4562;--g1:#f4fdff;--g2:#62d3f6;--g3:#04202f}
+          & [data-tier=emerald]{--m1:#e6fff2;--m2:#8df8c6;--m3:#2fc185;--m4:#147a56;--m5:#0a4634;--e1:#031d17;--e2:#0c5040;--g1:#f0fff7;--g2:#45dd9c;--g3:#03261c}
+          & [data-tier=prestige]{--m1:#fff6cf;--m2:#ffdc82;--m3:#dfa338;--m4:#a56c18;--m5:#6a400c;--e1:#27040b;--e2:#760f22;--g1:#fff3e6;--g2:#ff6a55;--g3:#2b040a}
+          & [data-tier] svg{& .a{fill:var(--m1)}& .b{fill:var(--m2)}& .c{fill:var(--m3)}& .d{fill:var(--m4)}& .e{fill:var(--m5)}& .f{fill:var(--e1)}& .g{fill:var(--e2)}
+            & .h{fill:var(--g1)}& .i{fill:var(--g2)}& .j{fill:var(--g3)}& .w{fill:var(--m3);stroke:#04070b;stroke-width:1.4}& .w path+path{fill:var(--m4)}}
+
+          & .medal{position:relative;isolation:isolate;gap:.7em;padding:0 1.7em 0 0;clip-path:none;background:none;border:0}
+          & .medal.prestige{border:0;box-shadow:none}
+          & .medal:before,& .medal:after{content:"";position:absolute;inset:.55em 0 .55em 3.2em;clip-path:polygon(0 0,100% 0,calc(100% - 1.35em) 100%,0 100%)}
+          & .medal:before{z-index:-1;-webkit-backdrop-filter:blur(9px) saturate(135%);backdrop-filter:blur(9px) saturate(135%);
+            background:linear-gradient(90deg,var(--tone) 55%,#fff) top/100% 2px no-repeat,linear-gradient(90deg,var(--tone),transparent 92%) bottom/100% 1px no-repeat,
+            linear-gradient(#ffffff2b,#ffffff0d 47%,transparent 48%),linear-gradient(100deg,color-mix(in srgb,var(--tone) 62%,#090e14) 8%,color-mix(in srgb,var(--tone) 20%,#090e14f2) 52%,#090e14d9)}
+          & .medal:after{pointer-events:none;background:linear-gradient(110deg,transparent 42%,#fff9 50%,transparent 58%) 0 0/250% 100% no-repeat}
+          & .medal svg{display:block;overflow:visible;width:6.83em;height:5.2em;filter:drop-shadow(0 .14em .28em #000b) drop-shadow(0 0 .6em color-mix(in srgb,var(--tone) 50%,transparent))}
+          & .medal b{font-size:1.95em;letter-spacing:.07em;color:#fff}
+          /* What it paid is a solid pill. A streak that pays nothing is outlined. */
+          & .medal small{width:max-content;margin-top:.34em;padding:.3em .85em .22em;font-size:max(10px,.92em);letter-spacing:.1em;clip-path:polygon(.45em 0,100% 0,calc(100% - .45em) 100%,0 100%);background:color-mix(in srgb,var(--tone) 26%,#0a0f15)}
+          & .medal.paid small{color:#0a0d10;text-shadow:none;background:linear-gradient(#fff9,transparent 60%),var(--tone)}
+          & .medal em{align-self:center;padding-left:.5em;border:0;font-size:2.15em;color:var(--tone);background:linear-gradient(110deg,transparent .28em,#ffffff6b .28em .34em,transparent .34em)}
+
+          & .multi{--hot:#ffb02e;--lit:#ffe594;--deep:#b05c00;--bars:2;gap:.85em;padding:0 1.5em;border:0;clip-path:polygon(1.5em 0,100% 0,calc(100% - 1.5em) 100%,0 100%);
+            background:linear-gradient(90deg,transparent 3%,var(--hot) 20% 80%,transparent 97%) top/100% 2px no-repeat,linear-gradient(90deg,transparent 3%,var(--hot) 20% 80%,transparent 97%) bottom/100% 2px no-repeat,
+            linear-gradient(90deg,transparent,color-mix(in srgb,var(--hot) 30%,transparent) 24%,transparent 62%),linear-gradient(90deg,#080b10a6,#080b10f2 18% 82%,#080b10a6)}
+          & .multi[data-tier="3"]{--hot:#ff7f27;--lit:#ffc88a;--deep:#a93203;--bars:3}
+          & .multi[data-tier="4"]{--hot:#ff4d37;--lit:#ffab92;--deep:#98140c;--bars:4}
+          & .multi[data-tier="5"]{--hot:#ff2347;--lit:#ff93a2;--deep:#840322;--bars:5}
+          & .multi[data-tier="6"]{--hot:#ffc93a;--lit:#fff8d6;--deep:#b06c08;--bars:6}
+          /* As many slashes on each side as kills in the chain. */
+          & .multi:before,& .multi:after{content:"";flex:none;align-self:stretch;width:calc(var(--bars)*.74em - .38em);margin-block:.62em;transform:skewX(-20deg);background:repeating-linear-gradient(90deg,var(--hot) 0 .36em,transparent 0 .74em);-webkit-mask:linear-gradient(90deg,#0004,#000);mask:linear-gradient(90deg,#0004,#000)}
+          & .multi:after{-webkit-mask:linear-gradient(270deg,#0004,#000);mask:linear-gradient(270deg,#0004,#000)}
+          & .multi i{align-self:stretch;place-items:center;display:grid;padding:.42em 1.5em;clip-path:polygon(1.35em 0,100% 0,calc(100% - 1.35em) 100%,0 100%);color:#120a06;background:linear-gradient(var(--lit),var(--hot) 46%,var(--deep))}
+          & .multi svg{width:2.75em;height:3em;filter:drop-shadow(0 1px 0 #fff6)}
+          & .multi strong{font-size:2.65em;letter-spacing:.05em;color:#fff;text-shadow:0 2px 0 #000a,0 0 .55em var(--hot)}
+          & .multi b{padding:.34em .75em .26em;border:0;font-size:1.42em;letter-spacing:.05em;color:var(--lit);background:color-mix(in srgb,var(--hot) 24%,transparent);clip-path:polygon(.5em 0,100% 0,calc(100% - .5em) 100%,0 100%)}
+          & .multi[data-tier="5"] strong{font-size:2.85em}
+          & .multi[data-tier="6"] strong{font-size:3.05em;color:#ffe9a3;text-shadow:0 2px 0 #4a2500,0 0 .6em #ff5a1f}
+          & .multi[data-tier="6"]{background-color:#3a0a0a8c}
+
+          @container (width >= 700px) and (height >= 520px){
+            &:has(.multi:not([hidden])) .medals{margin-top:4.5em}
+            &:has(.match p:not([hidden])):has(.multi:not([hidden])) .medals{margin-top:6.8em}
+            &:has(.multi:not([hidden])) .line-banner{--multi:4.5em}
+            &:has(.medal:not([hidden])) .line-banner{--medal:5.7em}
+          }
+          /* Small screens: the medallion drops its wings, the chain its extra slashes, and both keep the height they had. */
+          @container (width < 700px) or (height < 520px){
+            & .medal{gap:.5em;padding:0 1.25em 0 0}
+            & .medal:before,& .medal:after{inset:.1em 0 .1em 1.5em;clip-path:polygon(0 0,100% 0,calc(100% - 1.1em) 100%,0 100%)}
+            & .medal svg{width:4.6em;height:3.5em;margin-inline:-.84em}
+            & .medal .w{display:none}
+            & .medal b{font-size:1.42em}
+            & .medal small{margin-top:.2em;padding:.2em .65em .14em}
+            & .multi[data-tier]{--bars:2;gap:.6em;padding-inline:1em}
+            & .multi i{padding:.3em 1.2em;clip-path:polygon(1.05em 0,100% 0,calc(100% - 1.05em) 100%,0 100%)}
+            & .multi svg{width:2.1em;height:2.3em}
+            & .multi[data-tier] strong{font-size:2.05em}
+            & .multi b{font-size:1.25em}
+          }
+          /* Held sideways: a step further down, off the line under the score. */
+          @container (width >= 480px) and (height < 520px){& .multi[data-tier]{top:calc(var(--edge) + 5.9em)}}
+          /* A short phone: the chain takes the line between the score and the ammunition, left of the chat button, and never the aim.
+             The badge goes below that row, or in a battle beside the squad, and the line banner under the badge. */
+          @container (orientation:portrait) and (height < 744px){
+            &.coarse:not(.battle) .live:not([hidden])~.medals{top:calc(var(--edge) + 60px)}
+            &.coarse.battle .live:not([hidden])~.medals{top:calc(var(--edge) + 174px);left:auto;right:var(--edge);translate:none;margin-top:0}
+            &.coarse:has(.live:not([hidden]) .multi[data-tier]:not([hidden])){
+              & .multi[data-tier]{top:calc(var(--edge) + 73px);left:calc(50% - 27px);margin-top:0;font-size:10px}
+              & .multi i{padding-block:.15em}
+              &:not(.battle) .medals:has(.medal){top:calc(var(--edge) + 148px);margin-top:0}
+              &:not(.battle):has(.medal:not([hidden])) .line-banner{top:calc(var(--edge) + 190px)}
+              /* The radio speaks where the badge now is. It goes below the aim meanwhile, as in a battle. */
+              &:not(.battle):has(.medal:not([hidden])) .radio{top:calc(50% + 15cqmin + 15px);left:var(--edge);translate:none;max-width:52cqw;padding:2px .7em;font-size:11px;line-height:1.05}
+            }
+            /* In the gas the storm warning keeps that line, and the chain goes below the aim. */
+            &.coarse.battle:has(.storm:not([hidden])):has(.live:not([hidden]) .multi[data-tier]:not([hidden])){
+              & .multi[data-tier]{top:calc(50% + 32px)}
+              & .talk:not(.open){visibility:hidden}
+            }
+          }
+          /* A taller one: with a chain and a badge up, the radio speaks between the squad and the chain. */
+          @container (orientation:portrait) and (width < 600px) and (height >= 744px){
+            &.coarse.battle:has(.live:not([hidden]) .multi[data-tier]:not([hidden])):has(.medal:not([hidden])) .radio{top:calc(var(--edge) + 221px)}
+          }
+          @container (width < 360px){
+            & .multi[data-tier]{gap:.5em;padding-inline:0 1.3em}
+            & .multi:before,& .multi:after{display:none}
+          }
+
+          & .results{--win:#8fdbe6;--won:#dcebef;background:radial-gradient(75% 60% at 50% 0,color-mix(in srgb,var(--win) 24%,transparent),transparent),#04070bc4}
+          & .results[data-result=victory]{--win:#3df0aa;--won:#ffd35c}
+          & .results[data-result=defeat]{--win:#ff4259;--won:#8fa1b6}
+          & .results[data-result=draw]{--win:#5cd6ff;--won:#e4f7ff}
+          & .results section{border-color:color-mix(in srgb,var(--win) 26%,#ffffff14);border-top-color:transparent;box-shadow:0 -14px 60px -22px var(--win),0 24px 70px #000b;
+            background:linear-gradient(90deg,var(--won),var(--win) 34% 66%,var(--won)) 0 0/100% 3px no-repeat border-box,radial-gradient(52% 11em at 88% 0,color-mix(in srgb,var(--win) 34%,transparent),transparent),
+            radial-gradient(46% 9em at 8% 0,color-mix(in srgb,var(--won) 20%,transparent),transparent),linear-gradient(#131d25f7,#080d12f7)}
+          & .results header{position:relative;z-index:0;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--win) 60%,transparent) 50%,transparent) bottom/100% 1px no-repeat}
+          & .results header:before{content:"";position:absolute;z-index:-1;inset:0 0 1px 38%;background:repeating-linear-gradient(110deg,color-mix(in srgb,var(--win) 17%,transparent) 0 .6em,transparent 0 1.7em);-webkit-mask:linear-gradient(90deg,transparent,#000 70%,transparent);mask:linear-gradient(90deg,transparent,#000 70%,transparent)}
+          & .results h2{display:flex;align-items:center;justify-content:flex-end;gap:.3em;letter-spacing:.045em;text-shadow:none;-webkit-text-fill-color:transparent;background:linear-gradient(#fff 22%,color-mix(in srgb,var(--win) 55%,#fff) 50%,var(--win) 84%);-webkit-background-clip:text;background-clip:text;filter:drop-shadow(0 2px 2px #000a) drop-shadow(0 0 .28em color-mix(in srgb,var(--win) 60%,transparent))}
+          & .results h2:before{content:"";width:1.02em;height:.66em;margin-top:-.06em;transform:skewX(-20deg);background:repeating-linear-gradient(90deg,var(--won) 0 .17em,transparent 0 .36em);-webkit-mask:linear-gradient(90deg,#0003,#000);mask:linear-gradient(90deg,#0003,#000)}
+          & .results header p{margin-top:.2em;font:1.24em/1.15 var(--num);letter-spacing:.055em;color:#e3eef1;text-wrap:balance}
+          & .earned:not(:empty){display:inline-block;padding:.34em .7em;color:#ffe2a0;background:#ffb84a24;box-shadow:inset 2px 0 var(--gold)}
+          /* Beside the headline while there is room, so an unlock doesn't push the table down. */
+          @container (width >= 600px){
+            & .results header>div:not(.honours){display:grid;grid-template-columns:1fr auto;align-items:center;justify-items:end;column-gap:1.1em}
+            & .results h2{grid-area:1/2}
+            & .results header p{grid-area:2/1/auto/3}
+            & .earned:not(:empty){grid-area:1/1;margin:0}
+          }
+          & .results .ribbon{border:0;border-image:none;clip-path:polygon(0 0,100% 0,calc(100% - .8em) 100%,0 100%);background:linear-gradient(#fff2c04d,#fff2c00f 48%,transparent 49%),linear-gradient(100deg,#8f601ce8,#33240ef2 58%,#151a1ff2);box-shadow:inset 0 1px #ffe7a6,inset 0 -1px #b87f1d,inset 3px 0 #ffd05a}
+          & .results .ribbon b{color:#ffe08f}
+          & .results .ribbon span{font:1.08em/1 var(--num);letter-spacing:.06em}
+
+          & .tally{gap:.5em}
+          & .tally>div{position:relative;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:.12em .7em;padding:.5em .8em .42em;text-align:left;border:0;
+            background:linear-gradient(100deg,color-mix(in srgb,var(--tone) 24%,transparent),transparent 62%),#ffffff0b;box-shadow:inset 3px 0 var(--tone),inset 0 0 0 1px color-mix(in srgb,var(--tone) 22%,transparent);clip-path:polygon(0 0,100% 0,100% calc(100% - .7em),calc(100% - .7em) 100%,0 100%)}
+          & .tally>div:before{content:"";grid-row:span 2;width:2em;height:2em;background:var(--tone);-webkit-mask:var(--art) 50%/contain no-repeat;mask:var(--art) 50%/contain no-repeat}
+          & .tally>div:nth-child(1){--tone:#4fe9da;--art:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M2 2h4l11 11-3 3L3 6ZM22 2h-4l-4.5 4.5 3 3L21 6ZM9.5 11.5l-3 3 2 2 3-3ZM13 19l6-6 1.5 1.5-2 2L22 20l-2 2-3.5-3.5-2 2ZM11 19l-6-6-1.5 1.5 2 2L2 20l2 2 3.5-3.5 2 2Z'/%3E%3C/svg%3E")}
+          & .tally>div:nth-child(2){--tone:#ffd257;--art:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill-rule='evenodd' d='M10.8 0h2.4v6h-2.4ZM10.8 18h2.4v6h-2.4ZM0 10.8h6v2.4H0ZM18 10.8h6v2.4h-6ZM12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17Zm0 2.4a6.1 6.1 0 1 0 0 12.2 6.1 6.1 0 0 0 0-12.2Zm0 3.3a2.8 2.8 0 1 1 0 5.6 2.8 2.8 0 0 1 0-5.6Z'/%3E%3C/svg%3E")}
+          & .tally>div:nth-child(3){--tone:#ff7d45;--art:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill-rule='evenodd' d='M13 0c1 6 8 8.5 8 15a9 9 0 0 1-18 0c0-4 2-6.5 4-8.5.2 2.5 1 3.8 2.3 4.5C9.5 7 10.3 3 13 0Zm-.5 12.5c-2.5 2.2-3.7 3.6-3.7 5.6a3.4 3.4 0 0 0 6.8 0c0-2.2-1.6-3.1-3.1-5.6Z'/%3E%3C/svg%3E")}
+          & .tally>div:nth-child(4){--tone:#45f0a4;--art:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill-rule='evenodd' d='M5 0h5l2 4 2-4h5l-3.5 7h-7ZM12 8l7.5 4.2v7.6L12 24l-7.5-4.2v-7.6Zm0 3.5-1.4 3-3.2.4 2.3 2.3-.6 3.3 2.900-1.6 2.900 1.6-.6-3.3 2.3-2.3-3.2-.4Z'/%3E%3C/svg%3E")}
+          & .tally div small{align-self:end;color:#b9c8ce}
+          & .tally div b{grid-column:2;align-self:start;font-size:1.9em}
+          & .tally i{grid-area:1/3/3/4;padding:.4em .55em;color:#dff3f2;background:#ffffff12;font:1.05em/1 var(--num);letter-spacing:.05em;white-space:nowrap}
+          & .tally ul{gap:.4em;margin-top:.1em}
+          & .tally li{position:relative;padding:.16em .75em .16em .2em;border:0;background:linear-gradient(90deg,color-mix(in srgb,var(--tone) 34%,transparent),color-mix(in srgb,var(--tone) 9%,transparent));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--tone) 38%,transparent);clip-path:polygon(0 0,100% 0,calc(100% - .5em) 100%,0 100%)}
+          & .tally li svg{width:2.63em;height:2em;margin-inline:-.4em -.3em}
+          & .tally li .w{display:none}
+          & .tally li b{font:inherit;color:var(--tone)}
+
+          & .results .row{align-items:center}
+          & .results .row:not(.head) span:not(:first-child){font:1.17em/1 var(--num);letter-spacing:.04em;font-variant-numeric:tabular-nums}
+          & .results .row:not(.head){background:linear-gradient(90deg,color-mix(in srgb,currentColor 13%,transparent),#ffffff09 42%)}
+          & .results .row.mine{background:linear-gradient(90deg,#d9f6ff42,#d9f6ff17 60%,#d9f6ff0d);box-shadow:inset 0 0 0 1px #d9f6ff52}
+          & .results .row.mvp{position:relative;background:linear-gradient(#fff3c936,transparent 50%,#0000002e),linear-gradient(90deg,#d99c2c,#94651a 26%,#58400f 62%,#6e4d14 86%,#a87522);box-shadow:inset 0 1px #ffeeb8,inset 0 -1px #d79a30,0 0 1.5em #ffb02e59;border-left-color:#ffe08a}
+          & .results .row.mvp span{color:#fff4d2;text-shadow:0 1px 2px #2a1700c9}
+          & .results .row.mvp span:first-child{color:#fff}
+          & .results .row.mvp span:first-child:before{margin-right:.7em;padding:.16em 1em .08em 2.45em;text-shadow:none;letter-spacing:.1em;color:#2a1700;clip-path:polygon(0 0,100% 0,calc(100% - .5em) 100%,0 100%);
+            background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 18'%3E%3Cpath fill='%232a1700' d='M3.5 13 2 4.5l6 3.7L13 1.5l5 6.7 6-3.7L22.5 13ZM3.5 14.5h19V17h-19Z'/%3E%3Cpath fill='%23b3122f' d='m13 7.5 2 2.5-2 2.5-2-2.5Z'/%3E%3C/svg%3E") .5em 46%/1.65em no-repeat,linear-gradient(#fffbe6,#ffe08a 46%,#eaa52c 47%,#ffc94a)}
+
+          & .next-card{padding-bottom:1em;background:linear-gradient(#4fe9da12 1px,transparent 0) 0 0/100% 1.1em,linear-gradient(90deg,#4fe9da12 1px,transparent 0) 0 0/1.1em 100%,linear-gradient(100deg,#0f3a3ceb,#0a1a22eb 52%,#0b1920eb);box-shadow:inset 0 0 0 1px #4fe9da3d,inset 3px 0 var(--mint)}
+          /* The drawing sits in four corner brackets. They are its border, so the picture keeps its own pixels. */
+          & .next-card canvas{box-sizing:content-box;border:5px solid transparent;
+            --l:linear-gradient(var(--mint),var(--mint));--h:1em 2px no-repeat border-box;--v:2px 1em no-repeat border-box;
+            background:var(--l) 0 0/var(--h),var(--l) 0 0/var(--v),var(--l) 100% 0/var(--h),var(--l) 100% 0/var(--v),var(--l) 0 100%/var(--h),var(--l) 0 100%/var(--v),var(--l) 100% 100%/var(--h),var(--l) 100% 100%/var(--v),#04141a}
+          & .next-info small:before{content:"";display:inline-block;width:1.1em;height:.68em;margin-right:.5em;transform:skewX(-20deg);background:repeating-linear-gradient(90deg,var(--mint) 0 .2em,transparent 0 .42em)}
+          & .next-info strong{text-shadow:0 1px 3px #000c,0 0 .7em #4fe9da66}
+          & .next-side span{font-size:1.45em}
+          /* One segment for each second of the break. */
+          & .next-time{height:6px;background:#ffffff1f}
+          & .next-time u{background:linear-gradient(90deg,#1fa89c,var(--mint) 80%,#e9fffc)}
+          & .next-card.soon .next-time u{background:linear-gradient(90deg,#c57a12,var(--gold) 80%,#fff3d6)}
+          & .next-time:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 calc(12.5% - 2px),#08141af2 0 12.5%)}
+
+          @container (width >= 1200px) and (height >= 820px){
+            & .results section{width:1060px}
+            & .results h2{font-size:3.5em}
+            & .results header{padding-bottom:.75em}
+            & .results section>.row{padding-block:.27em}
+            & .results footer{margin-top:.8em;padding:.55em}
+          }
+          @container (width < 600px){
+            & .tally{gap:3px;margin-bottom:.45em}
+            & .tally ul{gap:.3em}
+            & .results footer{margin-top:.7em}
+            & .tally>div{grid-template-columns:minmax(0,1fr);align-content:start;justify-items:center;gap:.2em;padding:.5em .2em .4em;text-align:center;box-shadow:inset 0 2px var(--tone),inset 0 0 0 1px color-mix(in srgb,var(--tone) 20%,transparent);background:linear-gradient(color-mix(in srgb,var(--tone) 24%,transparent),transparent 70%),#ffffff0b}
+            & .tally>div:before{position:absolute;right:.2em;bottom:.2em;width:2.1em;height:2.1em;opacity:.2}
+            & .tally div b{grid-column:1;font-size:1.75em}
+            & .tally i{grid-area:auto;padding:0;background:none;font-size:.9em}
+            & .tally li{padding-block:.06em}
+            & .tally li svg{width:2.24em;height:1.7em}
+            & .next-card{padding-bottom:.85em}
+          }
+          /* Short phones: the medallions say it alone and the names stay for a screen reader, so the table starts higher. */
+          @container (width < 600px) and (height < 700px){
+            & .tally li{padding-right:.45em}
+            & .tally li span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+          }
+          @container (width >= 600px) and (height < 520px){& .tally i{display:block;font-size:.95em}}
+          /* Once, when the board comes up. */
+          @media (prefers-reduced-motion:no-preference){
+            & .results:not(.still) header:before{animation:bz-rake .7s cubic-bezier(.1,.8,.2,1) both}
+            & .results:not(.still) .row.mvp:after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(110deg,transparent 44%,#fff5cf8c 50%,transparent 56%) 0 0/250% 100% no-repeat;animation:bz-shine 1s .35s ease-out backwards}
+          }
+        }
+        @keyframes bz-rake{from{clip-path:inset(0 0 0 100%)}to{clip-path:inset(0)}}
+        @keyframes bz-shine{from{background-position:100% 0}}
         .bz-touch:has(~.bz.hud.watching) button,.bz.hud.watching~.bz-touch button{display:none}
       </style>
       <div class="supply supply-toast" role="status" hidden><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M3 15a17 14 0 0 1 34 0H3L13 26M37 15 27 26M12 15Q13 4 20 1Q27 4 28 15M20 15V26"/><path d="M10 26H30V38H10ZM20 26V38" stroke="#ffcf69"/></svg><div><span></span><small></small></div></div>
@@ -911,14 +1134,19 @@ export function createHud(root,{label,touch,on={}}) {
   }
   function multiKill(tier) {
     if (!tier) return;
-    text(multi.children[2],tier.title); text(multi.lastElementChild,"+"+tier.xp+" XP");
+    const [sweep,head,title]=multi.children;
+    text(title,tier.title); text(multi.lastElementChild,"+"+tier.xp+" XP");
+    if (multi._tier!==tier.count) multi.dataset.tier=multi._tier=tier.count;
     flash(multi,2.05);
     on.cue?.("chain"+tier.count);
     if (!calm()) {
       for (const a of multi.getAnimations({subtree:true})) a.cancel();
       multi.animate([{opacity:.3,scale:.85},{opacity:1,scale:1.05,offset:.55},{scale:1}],{duration:220});
-      multi.children[1].animate([{filter:"brightness(3)"},{filter:"none"}],{duration:450});
-      multi.firstElementChild.animate([{transform:"translateX(-100%)"},{transform:"translateX(100%)"}],{duration:680});
+      // The skull is stamped, the title lands on it and the slashes fly out. None of it moves the layout.
+      head.animate([{scale:1.8,rotate:"-16deg",filter:"brightness(3)"},{scale:.92,rotate:"2deg",offset:.5},{scale:1,rotate:"0deg",filter:"none"}],{duration:340,easing:"ease-out"});
+      title.animate([{scale:1.5,opacity:0},{scale:.97,opacity:1,offset:.55},{scale:1}],{duration:300,easing:"ease-out"});
+      for (const [side,from] of [["::before","3.5em 0"],["::after","-3.5em 0"]]) multi.animate([{translate:from,opacity:0},{translate:"0 0",opacity:1}],{duration:420,easing:"cubic-bezier(.1,.8,.2,1)",pseudoElement:side});
+      sweep.animate([{transform:"translateX(-100%)"},{transform:"translateX(100%)"}],{duration:680});
     }
   }
   function finish(f) {
@@ -1029,12 +1257,15 @@ export function createHud(root,{label,touch,on={}}) {
     visible(medalBox,card);
     if (!card) return;
     const m=COMBAT_MEDALS[card.id];
-    if (medalBox._medal!==card.id) { medalBox._medal=card.id; medalArt.innerHTML=medalIcon(card.id); }
-    variable(medalBox,"--tone",m.tone); mark(medalBox,"prestige",m.prestige);
+    if (medalBox._medal!==card.id) { medalBox._medal=card.id; medalArt.innerHTML=emblem(card.id); medalBox.dataset.tier=medalTier(card.id); }
+    variable(medalBox,"--tone",medalTone(card.id)); mark(medalBox,"prestige",m.prestige); mark(medalBox,"paid",m.xp);
     text(medalName,m.title); text(medalSub,medalDetail(card.id,card.count));
     visible(medalCount,card.count>1); text(medalCount,"×"+card.count);
     fade(medalBox,1);
-    if (!calm()) medalBox.animate([{opacity:0,scale:1.18,filter:"brightness(3)"},{opacity:1,scale:.96,filter:"brightness(1.4)",offset:.5},{scale:1,filter:"none"}],{duration:260,easing:"ease-out"});
+    if (calm()) return;
+    medalBox.animate([{opacity:0,scale:1.18,filter:"brightness(3)"},{opacity:1,scale:.96,filter:"brightness(1.4)",offset:.5},{scale:1,filter:"none"}],{duration:260,easing:"ease-out"});
+    medalArt.animate([{scale:1.45,rotate:"-12deg"},{scale:.95,rotate:"1deg",offset:.6},{scale:1,rotate:"0deg"}],{duration:360,easing:"ease-out"});
+    medalBox.animate([{backgroundPosition:"100% 0"},{backgroundPosition:"0 0"}],{duration:620,delay:160,fill:"backwards",pseudoElement:"::after"});
   });
   function earn(id) {
     // The wreck and the blast it sets off are one takedown.
@@ -1360,8 +1591,11 @@ export function createHud(root,{label,touch,on={}}) {
     navigate(footer,key,on.leave);
   }
   function scoreboard(v) {
+    const result=winner==null?"":winner<0?"draw":winner===v.team?"victory":"defeat";
+    if (board._result!==result) board.dataset.result=board._result=result;
+    mark(board,"still",v.still);
     text(heading,winner==null?"Scoreboard":winner<0?"Draw":winner===v.team?"Victory":"Defeat"); tint(heading,winner==null||winner<0?"white":winner===v.team?teal:coral);
-    text(summary,(MODES[v.mode]?.name||v.mode)+(v.battle?"  ·  Squad "+v.team:v.ffa?"":"  ·  Alpha "+v.score[0]+" : "+v.score[1]+" Bravo")+(v.end?.xp?"  ·  +"+v.end.xp+" XP":""));
+    text(summary,(MODES[v.mode]?.name||v.mode)+(v.battle?"  ·  Squad "+v.team:v.ffa?"":"  ·  Alpha\u00a0"+v.score[0]+"\u00a0:\u00a0"+v.score[1]+"\u00a0Bravo")+(v.end?.xp?"  ·  +"+v.end.xp+" XP":""));
     visible(footer,winner!=null); nextMatchCard(v.end?.plan); countdown(v);
     if (v.end?.plan) {
       // A legacy large-room flag guarantees only that the room exceeds 24 seats.
@@ -1395,7 +1629,7 @@ export function createHud(root,{label,touch,on={}}) {
       const made=got.join(";");
       if (medalList._made!==made) {
         medalList._made=made;
-        medalList.innerHTML=got.map(([id,n])=>`<li style="--tone:${COMBAT_MEDALS[id].tone}">${medalIcon(id)}<span>${COMBAT_MEDALS[id].title}</span>${n>1?"<b>×"+n+"</b>":""}</li>`).join("");
+        medalList.innerHTML=got.map(([id,n])=>`<li data-tier="${medalTier(id)}" style="--tone:${medalTone(id)}">${emblem(id)}<span>${COMBAT_MEDALS[id].title}</span>${n>1?"<b>×"+n+"</b>":""}</li>`).join("");
       }
       visible(medalList,got.length);
     }
