@@ -161,8 +161,8 @@ export function createLive(host) {
   const party = createParty({
     url: () => arcadeService(location.origin, import.meta.env?.VITE_ARCADE_SERVICE),
     self: () => ({ name: data.name, look: Number(data.look) || 0, gun: data.loadout.primary, build: data.loadout.builds[data.loadout.primary], camo: data.loadout.camos[data.loadout.primary] || "factory" }),
-    onChange: squad => lobby?.update({ party: squad }),
-    onState: squadLink => lobby?.update({ squadLink }),
+    onChange: squad => { lobby?.update({ party: squad }); browser?.squad?.(squad); },
+    onState: squadLink => { lobby?.update({ squadLink }); browser?.squad?.(party.squad, squadLink); },
     onLaunch: order => follow(order),
   });
   /** The host has opened the match. Whoever is ready, or just waits on the home screen, goes too. */
@@ -650,6 +650,7 @@ export function createLive(host) {
       if (browser) return servers(options);
       if (state === "off") return;
       browser = createFpsLobby({ root, account: host.account, storage: host.storage, url, onDevice:lobby.useDevice,
+        onReady: value => party.setReady(value), onLeave: () => party.sync(null),
         onSync:cloudState, initial: toRemote(data), localProfile:()=>toRemote(data), autoJoin: false, hidden:true, onBack: () => {
           rallying = false; if (state !== "lobby") return;
           lobby.open("home"); if (missed) lobby.update({ status: missed }); missed = "";
@@ -665,9 +666,10 @@ export function createLive(host) {
         onJoin: opts => {
           const join = directoryJoin?.room && directoryJoin.room !== opts.room ? null : directoryJoin;
           browser.hide();
-          return connect({ ...opts, managed: true, team: join?.team, squad: join?.squad, rally: !!join?.rally && !opts.spectate });
+          return connect({ ...opts, managed: true, team: join?.team, squad: join?.squad, rally: !!(opts.rally || join?.rally) && !opts.spectate });
         },
       });
+      browser.squad?.(party.squad, party.state);
       // subscribe immediately publishes local defaults. Wait for an actual
       // edit before sending a patch, or those defaults overwrite the cloud.
       let initial = true;
