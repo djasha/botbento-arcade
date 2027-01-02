@@ -62,7 +62,7 @@ function doughnut(k, high) {
     const r = 9.18 + section * Math.cos(v);
     return [r * Math.cos(u), r * Math.sin(u), section * Math.sin(v) * 0.84];
   };
-  const arc = steps(-0.012, PI + 0.012, high > 1 ? 300 : high ? 210 : 88);
+  const arc = steps(-0.012, PI + 0.012, high > 1 ? 300 : high ? 150 : 88);
   const pastry = grid(arc, ring(26), roll, { wrap: true });
   const toasted = new T.Color("#ae4314"),
     bread = new T.Color("#ffc268"),

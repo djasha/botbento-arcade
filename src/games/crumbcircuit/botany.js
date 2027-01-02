@@ -24,8 +24,8 @@ export function frond(g, seed, length, width, rise, fall, plum = false, shade = 
       t * spread + width * 0.24 * Math.sin(u * 3.4 + phase) * u,
     ];
   };
-  const n = small ? 9 : g.high > 1 ? 26 : g.high ? 18 : 11,
-    cols = small ? 4 : g.high > 1 ? 10 : g.high ? 8 : 6;
+  const n = small ? 9 : g.high > 1 ? 26 : g.high ? 13 : 9,
+    cols = small ? 4 : g.high > 1 ? 10 : 6;
   const leaf = grid(steps(0.002, 0.999, n), steps(-1, 1, cols), point);
   const vein = new Float32Array((n + 1) * (cols + 1) * 3);
   const at = (i) => [Math.floor(i / (cols + 1)) / n, (2 * (i % (cols + 1))) / cols - 1];
@@ -67,8 +67,8 @@ const LOBES = [
   [-1.98, 0.5, 0.5],
 ];
 function ivyLeaf(g, seed, size, shade) {
-  const rows = g.high > 1 ? 7 : g.high ? 5 : 3,
-    n = g.high > 1 ? 72 : g.high ? 48 : 22;
+  const rows = g.high > 1 ? 7 : g.high ? 4 : 2,
+    n = g.high > 1 ? 72 : g.high ? 32 : 20;
   const edge = (a) => {
     let r = 0.3;
     for (const [at, length, w] of LOBES) {
@@ -213,7 +213,7 @@ export function berry(k, high) {
 export function ivy(k, seed, span, leaves = 14) {
   const rand = randomSequence(seed + 168);
   const at = (u) => [span * (u - 0.5), -span * 0.2 * Math.sin(u * PI), 0.5 * Math.sin(u * 6)];
-  const count = Math.round(leaves * (k.high > 1 ? 3.4 : k.high ? 2.2 : 1.3));
+  const count = Math.round(leaves * (k.high > 1 ? 3.4 : k.high ? 2 : 1.2));
   for (let i = 0; i < count; i++) {
     const u = (i + 0.3 + 0.5 * rand()) / count,
       [x, y, z] = at(u),

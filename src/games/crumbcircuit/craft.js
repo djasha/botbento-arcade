@@ -22,12 +22,15 @@ const mat = (x, y, z, angle, scale) =>
 const sides = (radius, slack, low, top) =>
   Math.round(Math.min(top, Math.max(low, 2.3 * Math.sqrt(radius / slack))));
 
-// Round the corners of a turned profile, as clay and glass are.
+// Round the corners of a turned profile, as clay and glass are. Bends that are
+// already gentle keep their single point.
 export function soften(profile, r = 0.07, n = 3) {
   return profile.flatMap((p, i) => {
     const a = profile[i - 1],
       b = profile[i + 1];
     if (!a || !b) return [p];
+    const bend = Math.atan2(b[1] - p[1], b[0] - p[0]) - Math.atan2(p[1] - a[1], p[0] - a[0]);
+    if (Math.cos(bend) > 0.94) return [p];
     const cut = (q) => {
       const l = Math.hypot(q[0] - p[0], q[1] - p[1]),
         t = Math.min(0.45, r / l);
@@ -53,7 +56,7 @@ export function workshop(parent, high, name) {
     const size = Math.hypot(frame.elements[0], frame.elements[1], frame.elements[2]);
     // The far walls of the house are only ever seen from across the room.
     const away = parent.isScene && Math.max(Math.abs(frame.elements[12] - 40), Math.abs(frame.elements[14])) > 62;
-    const slack = (away ? 0.05 : high > 1 ? 0.0024 : 0.0052) / size;
+    const slack = (away ? 0.05 : high > 1 ? 0.0024 : 0.013) / size;
     const around = (r, n, top = 96) => (high ? Math.max(n, sides(r, slack, n, high > 1 ? top * 1.5 : top)) : n);
     function add(g, color, position, rotation, scale = 1, finish = "paint") {
       const vein = g.attributes.vein;
@@ -102,7 +105,7 @@ export function workshop(parent, high, name) {
         ),
       oval: (color, x, y, z, w, h = w, d = w, angle = 0, m, n = high ? 14 : 10) => {
         const r = Math.max(w, h, d);
-        if (r * size > 0.26) n = around(r, n, 64);
+        if (r * size > 0.26 && n > 8) n = around(r, n, 64);
         return add(
           ball(1, n, Math.max(5, Math.round(n * 0.62))),
           color,
@@ -126,7 +129,7 @@ export function workshop(parent, high, name) {
         add(new T.TorusGeometry(r, t, high ? around(t, 6, 12) : 5, around(r, n)), color, [x, y, z], rot, 1, m),
       pot: (color, x, y, z, profile, m, n = high ? 32 : 22) =>
         add(
-          lathe(high ? soften(profile) : profile, around(Math.max(...profile.map((p) => p[0])), n)),
+          lathe(high ? soften(profile, 0.07, high > 1 ? 3 : 2) : profile, around(Math.max(...profile.map((p) => p[0])), n)),
           color,
           [x, y, z],
           undefined,

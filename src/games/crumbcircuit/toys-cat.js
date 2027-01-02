@@ -134,10 +134,10 @@ function headHair(x, y, z, p) {
   return { flow, length, lean: lerp(0.95, 0.7, muzzle), cream: mask(x, y, z), shade, cheek, muzzle, eye };
 }
 
-function buildHead() {
-  const lons = Array.from({ length: 88 }, (_, i) => { const a = -Math.PI + i / 88 * TAU; return a - 0.4 * Math.sin(a); });
+function buildHead(grain) {
+  const wide = Math.round(88 * grain), lons = Array.from({ length: wide }, (_, i) => { const a = -Math.PI + i / wide * TAU; return a - 0.4 * Math.sin(a); });
   const dir = (lat, lon) => [Math.cos(lat) * Math.sin(lon), Math.sin(lat), Math.cos(lat) * Math.cos(lon)];
-  const lats = steps(Math.PI / 2 - 0.001, -Math.PI / 2 + 0.001, 50); // north to south winds outward
+  const lats = steps(Math.PI / 2 - 0.001, -Math.PI / 2 + 0.001, Math.round(50 * grain)); // north to south winds outward
   const dirs = lats.flatMap((a) => lons.map((b) => dir(a, b)));
   const skull = tint(grid(lats, lons, (a, b) => headPoint(...dir(a, b)), { wrap: true }), (_, i) => pigment(...dirs[i]));
   return groomed(skull, (p, n, i) => headHair(...dirs[i], p));
@@ -159,13 +159,13 @@ function buildHeadWisps() {
   return above(fuse(parts), -3.45);
 }
 
-function buildEar(side) {
+function buildEar(side, grain) {
   const H = 2.75, W = 1.42, at = (v, u, thick) => {
     const w = (W * (1 - v ** 1.9) ** 0.8 + 0.05 * (1 - v)) * lerp(0.72, 1, smooth(0, 0.3, v)), cup = 0.62 * (1 - v * 0.55);
     const rim = 1 - u * u;
     return [u * w + side * 0.5 * v * v, v * H, -cup * rim - thick * (0.3 * Math.sqrt(rim) * (1 - v * 0.6) + 0.02) - 0.16 * v * v];
   };
-  const vs = [...steps(0, 0.8, 12), 0.86, 0.91, 0.95, 0.98, 0.999], us = steps(-1, 1, 22).map((u) => Math.sin(u * Math.PI / 2));
+  const vs = [...steps(0, 0.8, Math.round(12 * grain)), 0.86, 0.91, 0.95, 0.98, 0.999], us = steps(-1, 1, 2 * Math.round(11 * grain)).map((u) => Math.sin(u * Math.PI / 2));
   const uv = vs.flatMap((v) => us.map((u) => [v, u]));
   const front = grid(vs, us, (v, u) => at(v, u, 0), { out: () => [0, 0, 1] });
   const back = grid(vs, us, (v, u) => at(v, u, 1), { out: () => [0, 0, -1] });
@@ -255,14 +255,15 @@ function buildWhiskers() {
 }
 
 // Paw origin sits on the table below the palm; the toes reach PAW_TIP forward.
-function buildPaw() {
+function buildPaw(grain) {
+  const part = (r, n, m) => ball(r, Math.round(n * grain), Math.round(m * grain));
   const fur = [], pads = [], toes = [[-0.78, 0.56], [-0.28, 0.9], [0.28, 0.9], [0.78, 0.56]];
-  const palm = ball(1, 34, 18), p = palm.attributes.position;
+  const palm = part(1, 34, 18), p = palm.attributes.position;
   for (let i = 0; i < p.count; i++) { const y = p.getY(i); p.setXYZ(i, p.getX(i) * 1.1, 0.72 + y * (y < 0 ? 0.7 : 0.62), p.getZ(i) * 1.22 - 0.12); }
   palm.computeVertexNormals();
   fur.push(tint(palm, VANILLA));
   for (const [x, z] of toes) {
-    fur.push(tint(place(ball(0.42, 20, 13), [x, 0.5, z], [0, 0, 0], [0.88, 1.12, 1.18]), VANILLA));
+    fur.push(tint(place(part(0.42, 20, 13), [x, 0.5, z], [0, 0, 0], [0.88, 1.12, 1.18]), VANILLA));
     // Beans sit low on the toe front, so a little pink shows even at rest.
     pads.push(tint(place(ball(0.21, 12, 8), [x * 1.02, 0.15, z + 0.17], [0.5, 0, 0], [1.05, 0.52, 1.1]), PINK));
   }
@@ -281,13 +282,13 @@ function buildPaw() {
 }
 
 // Unit-long foreleg along +Z, stretched between shoulder and paw when posed.
-function buildArm() {
-  const ts = steps(0, 1, 26), around = ring(30), radius = (t) => lerp(1.08, 0.8, smooth(0, 0.85, t)) * Math.sqrt(1 - clamp((t - 0.93) / 0.071) ** 2 * 0.9);
+function buildArm(grain) {
+  const turns = Math.round(30 * grain), ts = steps(0, 1, Math.round(26 * grain)), around = ring(turns), radius = (t) => lerp(1.08, 0.8, smooth(0, 0.85, t)) * Math.sqrt(1 - clamp((t - 0.93) / 0.071) ** 2 * 0.9);
   const g = grid(ts, around, (t, a) => [Math.cos(a) * radius(t), Math.sin(a) * radius(t) * 0.94, t], { out: (x, y) => [x, y, 0], wrap: true });
   const along = new THREE.Vector3(0, 0, 1);
   // The leg is about four and a half units tall at rest, which sets the strand spacing.
-  return groomed(tint(g, (p, i) => mix(FUR, DUSK, 0.35 * (1 - ts[Math.floor(i / 30)]))), (p, n, i) => {
-    const t = ts[Math.floor(i / 30)];
+  return groomed(tint(g, (p, i) => mix(FUR, DUSK, 0.35 * (1 - ts[Math.floor(i / turns)]))), (p, n, i) => {
+    const t = ts[Math.floor(i / turns)];
     return { flow: along, length: 0.24, lean: 0.9, cream: smooth(0.6, 0.76, t), shade: (0.55 + 0.45 * smooth(-0.9, 0.5, p.y)) * (0.6 + 0.4 * smooth(0, 0.35, t)) };
   }, 4.5);
 }
@@ -297,11 +298,11 @@ const underHead = (p, n) => {
   const d = new THREE.Vector3(-p.x, HEAD_Y - p.y, -p.z), l = d.length();
   return 1 - 0.85 * clamp((d.dot(n) / l + 0.35) / 1.35) * clamp((3.5 / l) ** 2);
 };
-function buildBody() {
+function buildBody(grain) {
   // A round back, and a chest that carries the head forward over the table.
   const parts = [], lumps = [[0, 1.5, -4.1, 4.15, 4.1, 3.5, 64, 30], [0, 1.7, -1.5, 2.7, 2.5, 2.3, 44, 22]];
   lumps.forEach(([cx, cy, cz, rx, ry, rz, nu, nv], k) => {
-    const g = grid(steps(k ? -0.74 : -0.42, Math.PI / 2 - 0.001, nv), ring(nu), (a, b) => [cx + rx * Math.cos(a) * Math.sin(b), Math.max(0.01, cy + ry * Math.sin(a)), cz + rz * Math.cos(a) * Math.cos(b)], { out: (x, y, z) => [x - cx, y - cy + 0.2, z - cz], wrap: true });
+    const g = grid(steps(k ? -0.74 : -0.42, Math.PI / 2 - 0.001, Math.round(nv * grain)), ring(Math.round(nu * grain)), (a, b) => [cx + rx * Math.cos(a) * Math.sin(b), Math.max(0.01, cy + ry * Math.sin(a)), cz + rz * Math.cos(a) * Math.cos(b)], { out: (x, y, z) => [x - cx, y - cy + 0.2, z - cz], wrap: true });
     const flow = new THREE.Vector3();
     parts.push(groomed(tint(g, (p, i) => k ? FUR : mix(FUR, DUSK, smooth(1, 5, p.getY(i)) * 0.8)), (p, n) => ({
       flow: flow.set((p.x - cx) / rx * 0.6, -0.9, k ? 0.1 : -0.35), length: (k ? 0.34 : 0.38) * smooth(0, 0.5, p.y), lean: 1,
@@ -320,10 +321,11 @@ function buildRuff() {
   return above(ruff, 0.1);
 }
 
-function buildTail() {
+function buildTail(grain) {
+  const rows = Math.round(40 * grain), sides = Math.round(20 * grain);
   const path = new THREE.CatmullRomCurve3([[0, 0, 0], [-1.3, 0.3, 0.3], [-2.2, 1.9, 0.2], [-2.0, 3.9, -0.1], [-2.5, 5.6, 0], [-3.5, 6.0, 0.3]].map((p) => new THREE.Vector3(...p)));
   const size = (t) => lerp(0.5, 0.78, smooth(0, 0.75, t)) * Math.sqrt(Math.max(0, 1 - smooth(0.86, 1, t) ** 2));
-  const g = new THREE.TubeGeometry(path, 40, 1, 20), p = g.attributes.position, c = new THREE.Vector3(), row = (i) => Math.floor(i / 21) / 40;
+  const g = new THREE.TubeGeometry(path, rows, 1, sides), p = g.attributes.position, c = new THREE.Vector3(), row = (i) => Math.floor(i / (sides + 1)) / rows;
   for (let i = 0; i < p.count; i++) {
     const r = size(row(i));
     path.getPointAt(row(i), c);
@@ -342,7 +344,8 @@ function buildTail() {
   }), -0.25)];
 }
 
-export function createCat() {
+/** `grain` scales how finely the skins are cut. The coat repeats them once per layer. */
+export function createCat(grain = 1) {
   const fur = new THREE.MeshPhysicalMaterial({ name: "kitten-fur", vertexColors: true, roughness: 0.9, metalness: 0, sheen: 0.7, sheenRoughness: 0.42, sheenColor: "#9fb0d0" });
   const soft = new THREE.MeshPhysicalMaterial({ name: "kitten-pads", vertexColors: true, roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.4 });
   const eye = new THREE.MeshPhysicalMaterial({ name: "kitten-eyes", vertexColors: true, roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.04 });
@@ -358,7 +361,7 @@ export function createCat() {
     return m;
   };
   cat.add(head);
-  mesh("cat-skull", buildHead(), fur, head);
+  mesh("cat-skull", buildHead(grain), fur, head);
   mesh("cat-wisps-head", buildHeadWisps(), fur, head, false);
   mesh("cat-face", buildFace(), soft, head, false);
   mesh("cat-whiskers", buildWhiskers(), wire, head, false);
@@ -368,7 +371,7 @@ export function createCat() {
     return [x, y, Math.sqrt(1.022 ** 2 - x * x - y * y)];
   }, { out: () => [0, 0, 1], wrap: true }), "#07080d");
   for (const s of [-1, 1]) {
-    const tag = s < 0 ? "left" : "right", [skin, fluff] = buildEar(s), ear = mesh(`cat-ear-${tag}`, skin, fur, head);
+    const tag = s < 0 ? "left" : "right", [skin, fluff] = buildEar(s, grain), ear = mesh(`cat-ear-${tag}`, skin, fur, head);
     ear.position.set(s * 1.98, 1.62, 0.05);
     mesh(`cat-wisps-ear-${tag}`, fluff, fur, ear, false);
     const socket = new THREE.Group();
@@ -396,11 +399,11 @@ export function createCat() {
   };
   mesh("cat-shine", fuse([-1, 1].flatMap((s) => [spark(s, -0.24 - s * 0.12, 0.36, 0.165), spark(s, 0.26 - s * 0.12, -0.32, 0.07)])), shine, head, false);
 
-  mesh("cat-wisps-body", buildRuff(), fur, mesh("cat-body", buildBody(), fur, cat), false);
-  const [tailSkin, tailHair] = buildTail(), tail = mesh("cat-tail", tailSkin, fur, cat);
+  mesh("cat-wisps-body", buildRuff(), fur, mesh("cat-body", buildBody(grain), fur, cat), false);
+  const [tailSkin, tailHair] = buildTail(grain), tail = mesh("cat-tail", tailSkin, fur, cat);
   mesh("cat-wisps-tail", tailHair, fur, tail, false);
   tail.position.set(-2.6, 0.75, -6);
-  const [pawFur, pawPads] = buildPaw(), arm = buildArm();
+  const [pawFur, pawPads] = buildPaw(grain), arm = buildArm(grain);
   for (const s of [-1, 1]) {
     const tag = s < 0 ? "left" : "right", paw = new THREE.Group();
     paw.name = `cat-paw-${tag}`;

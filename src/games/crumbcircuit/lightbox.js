@@ -64,7 +64,7 @@ function softLight(box) {
 
 // Broad patterns from the window and leaves outside. Project onto world
 // coordinates so a car, a hill and the tabletop share the same pool of light.
-export function surfaceLight(mat, id, finish = "paint") {
+export function surfaceLight(mat, id, finish = "paint", high = 1) {
   if (!mat.isMeshStandardMaterial || mat.userData.houseFinish) return;
   mat.userData.houseFinish = finish;
   const skin = finish === "peel" || finish === "sugar" || finish === "berry";
@@ -81,7 +81,7 @@ export function surfaceLight(mat, id, finish = "paint") {
         ? finish
         : "plain";
   const leaf = finish === "leaf";
-  mat.customProgramCacheKey = () => "crumb-3-" + variant + "-" + id;
+  mat.customProgramCacheKey = () => "crumb-3-" + variant + "-" + id + (high ? "" : "-low");
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader =
       "varying vec3 setPoint;\n" +
@@ -146,7 +146,9 @@ export function surfaceLight(mat, id, finish = "paint") {
       #include <normal_fragment_maps>
       ${
         leaf
-          ? `
+          ? !high
+            ? ""
+            : `
         // Each panel between two veins is softly quilted.
         vec3 gx=dFdx(vViewPosition), gy=dFdy(vViewPosition), rx=cross(gy,normal), ry=cross(normal,gx);
         float area=dot(gx,rx), lift=swell*.045*closeUp;
@@ -215,11 +217,11 @@ export function surfaceLight(mat, id, finish = "paint") {
         );
   };
 }
-export function dressSet(scene, id) {
+export function dressSet(scene, id, high) {
   scene.traverse((o) => {
     if (!o.isMesh || !o.material?.isMeshStandardMaterial) return;
     const finish =
       o.name === "Floorboards" ? "floor" : o.name.startsWith("The house / ") ? o.name.slice(12) : null;
-    if (finish) surfaceLight(o.material, id, finish);
+    if (finish) surfaceLight(o.material, id, finish, high);
   });
 }

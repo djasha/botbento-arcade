@@ -327,18 +327,18 @@ export function buildRoom(scene, track, renderer, high, reducedMotion) {
   const art = workshop(scene, high, "The house");
   backdrop(scene, art, id, high);
   const where = arrange(track, art, high);
-  const cat = createCat();
+  const cat = createCat(high > 1 ? 1 : 0.7);
   cat.name = "Pepper";
   cat.position.set(where.x, -0.063, where.z);
   cat.rotation.y = where.yaw;
   cat.scale.setScalar(1.245);
   scene.add(cat);
-  const coat = light.soft && groom(cat, { layers: high > 1 ? 32 : high ? 12 : 6, soft: !!high, step: high > 1 ? 1.35 : 3.2, ambient: light.soft });
+  const coat = light.soft && groom(cat, { layers: high > 1 ? 32 : high ? 8 : 4, least: high ? 4 : 3, soft: !!high, step: high > 1 ? 1.35 : high ? 4.6 : 7, ambient: light.soft });
   const feet = art.group(where.x, -0.069, where.z, where.yaw, 1.245);
   feet.shadow(0, 0.01, 0, 15, 12, 0.87);
   for (const s of [-1, 1]) feet.shadow(s * 3, 0.02, 2, 6, 5, 0.74);
   art.finish();
-  dressSet(scene, id);
+  dressSet(scene, id, high);
   const [head, ...perk] = ["cat-head", "cat-ear-left", "cat-ear-right", "cat-lid-upper-left", "cat-lid-upper-right", "cat-pupil-left", "cat-pupil-right"].map((name) => cat.getObjectByName(name));
   const rng = randomSequence(577),
     coords = [];

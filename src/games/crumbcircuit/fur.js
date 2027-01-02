@@ -76,7 +76,7 @@ void main(){
   #endif
   vEye = -mvPosition.xyz;
   gl_Position = projectionMatrix*mvPosition;
-  vec4 worldPosition = vec4((inverse(viewMatrix)*mvPosition).xyz,1.);
+  vec4 worldPosition = vec4(mvPosition.xyz*mat3(viewMatrix)+cameraPosition,1.);
   #include <shadowmap_vertex>
   #include <fog_vertex>
 }`;
@@ -180,9 +180,16 @@ function material(map, ambient, layers, soft, wisp) {
   return m;
 }
 
+// Every second loose hair, for small machines. Each is five triangles.
+function thin(wisp) {
+  const { array } = wisp.index;
+  if (!wisp.userData.thin) wisp.setIndex(Array.from(array).filter((_, i) => (i / 15) & 1));
+  wisp.userData.thin = true;
+}
+
 // Swap the plain skins for the layered coat. `see` picks how many layers this
 // camera can tell apart, so a distant Pepper costs next to nothing.
-export function groom(cat, { layers = 16, soft = true, step = 3.2, density = 0.64, ambient = [[0.5, 0.5, 0.5], [0, 0, 0], [0, 0, 0], [0, 0, 0]] } = {}) {
+export function groom(cat, { layers = 16, soft = true, step = 3.2, least = 5, density = 0.64, ambient = [[0.5, 0.5, 0.5], [0, 0, 0], [0, 0, 0], [0, 0, 0]] } = {}) {
   const map = strandMap();
   const coat = material(map, ambient, layers, soft, false), wisps = material(map, ambient, layers, soft, true);
   const skins = [], spot = new T.Vector3();
@@ -192,7 +199,7 @@ export function groom(cat, { layers = 16, soft = true, step = 3.2, density = 0.6
   cat.traverse((mesh) => {
     if (!mesh.isMesh || !mesh.geometry.attributes.fur) return;
     mesh.material.dispose();
-    if (mesh.name.startsWith("cat-wisps")) { mesh.material = wisps; return; }
+    if (mesh.name.startsWith("cat-wisps")) { mesh.material = wisps; if (!soft) thin(mesh.geometry); return; }
     const skin = new T.InstancedBufferGeometry();
     for (const [name, attribute] of Object.entries(mesh.geometry.attributes)) skin.setAttribute(name, attribute);
     skin.setIndex(mesh.geometry.index);
@@ -216,7 +223,7 @@ export function groom(cat, { layers = 16, soft = true, step = 3.2, density = 0.6
     limit(count) { most = Math.max(4, Math.min(layers, count)); },
     see(view, pixels) {
       const zoom = pixels / (2 * Math.tan((view.fov * Math.PI) / 360)), far = Math.max(2, head.getWorldPosition(spot).distanceTo(view.position) - 4);
-      const n = Math.round(Math.min(most, Math.max(5, (longest * zoom) / far / step)));
+      const n = Math.round(Math.min(most, Math.max(least, (longest * zoom) / far / step)));
       coat.uniforms.texel.value = tile / (zoom * coat.uniforms.scale.value);
       coat.uniforms.layers.value = n;
       for (const skin of shared) skin.instanceCount = n;

@@ -1,6 +1,6 @@
 // Life on the toys: fine scratches in the lacquer, dust along the sills and
 // metal flake. The models themselves stay clean for the collector's viewer.
-export function playedWith(car) {
+export function playedWith(car, rich) {
   const seen = new Set();
   car.traverse((o) => {
     const mat = o.material;
@@ -45,12 +45,12 @@ export function playedWith(car) {
             float dusty = ${
               rubber
                 ? "(.25+.5*cloud(vPart*19.))*.42"
-                : "smoothstep(.36,.13,vPart.y)*(.35+.65*cloud(vPart*vec3(11.,23.,9.)))*.5"
+                : "vPart.y>.36 ? 0. : smoothstep(.36,.13,vPart.y)*(.35+.65*cloud(vPart*vec3(11.,23.,9.)))*.5"
             };
             diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.60,.43,.29),dusty);
             ${
               paint
-                ? `float marks = near1 <= 0. ? 0. : near1*(scratch(vPart.xz,.5)+scratch(vPart.xz*1.3+3.,-.9)+scratch(vPart.zy*1.1+7.,.25));
+                ? `float marks = near1 <= 0. ? 0. : near1*(scratch(vPart.xz,.5)+scratch(vPart.xz*1.3+3.,-.9)${rich ? "+scratch(vPart.zy*1.1+7.,.25)" : ""});
             diffuseColor.rgb = mix(diffuseColor.rgb,diffuseColor.rgb*.72+vec3(.15,.13,.12),min(1.,marks)*.42);`
                 : ""
             }`,

@@ -55,7 +55,7 @@ function fleet(scene, options, high) {
         o.receiveShadow = false;
       }
     });
-    playedWith(car);
+    if (high) playedWith(car, high > 1);
     // A soft pool under the floor pan and a tight, dark print at each tyre.
     const shadow = createContactShadow({
       width: 1.5,
@@ -342,11 +342,20 @@ export function createGame({
     if (lens) draw.minFrameTime = lens.minFrameTime;
     const standard = draw.pixelRatio;
     draw.pixelRatio = (scale = 1, share = 1) => {
-      if (high < 2) return standard(scale, share);
+      const canvas = renderer.domElement;
+      if (high < 2) {
+        // The picture now fills the old caption strip. Spread the same number
+        // of pixels over it, so the extra height is free.
+        const tall = canvas.clientHeight || 1,
+          strip = canvas.clientWidth > 720 ? 46 : 76;
+        const most = Math.min(globalThis.devicePixelRatio || 1, split && !race.ended ? 1.35 : 1.7);
+        // One buffer pixel per screen pixel is the sharpest: leave that alone.
+        if (high && most <= 1) return standard(scale, share);
+        return Math.min(standard(scale, share), scale * share * most * Math.sqrt(Math.max(0.8, 1 - strip / tall)));
+      }
       // Each step of the stage's frame-rate guard also thins the lens, the fur
       // and, last of all, the shadow map.
       const ease = comfort(scale * share),
-        canvas = renderer.domElement,
         area = canvas.clientWidth * canvas.clientHeight || 1,
         shared = split && !race.ended;
       lens?.ease(ease);

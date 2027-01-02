@@ -252,7 +252,7 @@ function startLine(kit, track, scene) {
 // thread still caught in the holes.
 function buttonGeometry(high) {
   const items = [],
-    n = high > 1 ? 56 : high ? 40 : 22;
+    n = high > 1 ? 56 : high ? 28 : 18;
   const add = (g, c, at = [0, 0, 0], turn) => items.push(tint(place(g, at, turn), c));
   const side = soften(
     [
@@ -270,7 +270,7 @@ function buttonGeometry(high) {
       [0.001, -0.028],
     ],
     0.03,
-    high ? 2 : 1,
+    high > 1 ? 2 : 1,
   );
   const deep = new T.Color("#d97a12"),
     gold = new T.Color("#ffb92e"),
@@ -284,14 +284,14 @@ function buttonGeometry(high) {
   for (const face of [1, -1]) {
     for (const x of [-0.085, 0.085])
       for (const y of [-0.085, 0.085])
-        add(new T.CircleGeometry(0.047, high ? 14 : 8), "#6b2c10", [x, y, face * 0.0335], [0, face > 0 ? 0 : PI, 0]);
+        add(new T.CircleGeometry(0.047, high > 1 ? 14 : 8), "#6b2c10", [x, y, face * 0.0335], [0, face > 0 ? 0 : PI, 0]);
     for (const s of [-1, 1])
       add(
         tube(
           [-1, -0.5, 0, 0.5, 1].map((t) => [t * 0.085, t * s * 0.085, face * (0.03 + 0.026 * (1 - t ** 4) + (s > 0 ? 0.012 * (1 - t * t) : 0))]),
           0.017,
-          high ? 10 : 5,
-          high ? 7 : 4,
+          high > 1 ? 10 : 5,
+          high > 1 ? 7 : 4,
         ),
         "#e5433a",
       );

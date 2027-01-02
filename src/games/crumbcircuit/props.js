@@ -97,7 +97,7 @@ function coffee(k, c = TEAL, high) {
       [1.82, 0],
       [1.92, 0.08],
       [1.93, 0.17],
-      ...steps(0, 1, high ? 22 : 10).map((t) => [
+      ...steps(0, 1, high > 1 ? 22 : 10).map((t) => [
         2.06 + 0.5 * smooth(-0.12, 0.42, t) + 0.07 * Math.sin(t * PI),
         0.26 + 4.62 * t,
       ]),
@@ -115,7 +115,7 @@ function coffee(k, c = TEAL, high) {
     foam = new T.Color("#f4d3a4"),
     dark = new T.Color("#3b170d");
   k.add(
-    grid(steps(0.001, 2.42, high ? 20 : 9), ring(k.around(2.4, 24)), (r, a) => [
+    grid(steps(0.001, 2.42, high > 1 ? 20 : high ? 14 : 8), ring(k.around(2.4, 24)), (r, a) => [
       r * Math.cos(a),
       5.03 + 0.07 * smooth(2.25, 2.42, r),
       r * Math.sin(a),
@@ -152,7 +152,7 @@ function coffee(k, c = TEAL, high) {
     d = new T.Vector3(),
     path = spine.getSpacedPoints(40);
   k.add(
-    grid(steps(0, 1, high ? 44 : 20), ring(high ? 20 : 9), (t, a) => {
+    grid(steps(0, 1, high > 1 ? 44 : high ? 28 : 16), ring(high > 1 ? 20 : high ? 14 : 8), (t, a) => {
       spine.getPointAt(t, q);
       spine.getTangentAt(t, d);
       const flare = 1 + 0.75 * smooth(0.16, 0, t) + 0.75 * smooth(0.86, 1, t);
@@ -183,7 +183,7 @@ function coffee(k, c = TEAL, high) {
         0.043,
         [0, 0, -a],
         "glaze",
-        high ? 12 : 8,
+        high > 1 ? 12 : 8,
       );
     }
     g.oval(ORANGE, 0, 2.95, 2.7, 0.163, 0.163, 0.045, 0, "glaze");
@@ -265,8 +265,8 @@ function syrupSheet(k, top, radius, high) {
     }
     return radius - bend + arc + l;
   };
-  const along = [...steps(0.001, 0.72, 5), ...steps(0.76, 1, high ? 22 : 9)];
-  const angles = ring(high ? k.around(radius * 1.6, 180, 300) : 96);
+  const along = [...steps(0.001, 0.72, 5), ...steps(0.76, 1, high > 1 ? 22 : high ? 13 : 7)];
+  const angles = ring(high > 1 ? 300 : high ? 168 : 84);
   const thick = new T.Color("#9c3f0c"),
     thin = new T.Color("#f0a035"),
     tone = new T.Color(),
@@ -323,7 +323,7 @@ function pancakes(k, c, high) {
     "glaze",
   );
   k.ring("#e9fbf0", 0, 0.505, 0, 4.86, 0.035, undefined, "glaze");
-  const section = high ? 20 : 9;
+  const section = high > 1 ? 20 : high ? 12 : 7;
   for (let j = 0; j < 6; j++) {
     const x = rng() * 0.29 - 0.1,
       z = rng() * 0.3 - 0.1,
@@ -411,14 +411,14 @@ function macaron(k, c, high) {
     a.pot(CREAM, 0, 0.8, 0, steps(-1, 1, 8).map((t) => [2.0 + 0.07 * Math.sqrt(1 - t * t), 0.21 * t]), "satin");
     for (const i of [-1, 1]) {
       // A smooth domed shell over the crackled foot that rises in the oven.
-      const dome = steps(0, 1, high ? 12 : 7).map((t) => {
+      const dome = steps(0, 1, high > 1 ? 12 : high ? 8 : 5).map((t) => {
         const v = (t * PI) / 2;
         return [2.15 * Math.cos(v) ** 0.62, i * (0.36 + 0.47 * Math.sin(v) ** 0.9)];
       });
       a.pot(color, 0, 0.8, 0, i > 0 ? dome : dome.reverse(), "paint");
       a.add(
         grid(
-          steps(-1, 1, high ? 6 : 3),
+          steps(-1, 1, high > 1 ? 6 : high ? 4 : 3),
           ring(k.around(2, 40)),
           (t, v) => {
             const frill = 0.5 * Math.sin(v * 37 + j + t * 3) + 0.4 * Math.sin(v * 61 - t * 5);
@@ -635,7 +635,7 @@ function moon(k, c, high) {
     }
     return face;
   };
-  k.oval(lamp, 0, 5, 0, 4.74, 4.73, 4.74, 0, "light", high > 1 ? 180 : high ? 128 : 48);
+  k.oval(lamp, 0, 5, 0, 4.74, 4.73, 4.74, 0, "light", high > 1 ? 180 : high ? 72 : 48);
 }
 
 const draw = {
