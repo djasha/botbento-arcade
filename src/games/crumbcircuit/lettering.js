@@ -56,6 +56,10 @@ function pen(letter) {
   return pens.get(letter);
 }
 
+// How long a line is, in cap heights, with a pen of this weight.
+export const measure = (text, gap = 4.9, weight = 3.5) =>
+  ([...text].reduce((sum, l) => sum + (glyphs[l] ?? glyphs["-"])[0] + gap, -gap) + weight) / 14;
+
 // Draw one line, centred on y. `fill` can be a colour or a [top, bottom] pair.
 // `edge` and `rim` are [colour, thickness] layers behind the letters.
 export function letter(ctx, text, x, y, cap, options = {}) {

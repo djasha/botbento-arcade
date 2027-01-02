@@ -81,7 +81,7 @@ export function instruments(renderer, race, options) {
     tick: 0,
   }));
   const countdown = [screen(300, 92), screen(300, 92)];
-  const calls = [screen(400, 80), screen(400, 80)];
+  const calls = [screen(art.CALL.w, art.CALL.h), screen(art.CALL.w, art.CALL.h)];
   const said = [{}, {}];
   const desktop = window.matchMedia?.("(pointer:fine) and (min-width:1020px)");
   const tags = race.two ? [screen(70, 58), screen(70, 58)] : [];
@@ -167,7 +167,9 @@ export function instruments(renderer, race, options) {
     } else {
       y = bottomLeft ? 18 : h - tall - topBar - (w > 710 ? hang : 0) + 4;
     }
-    speedo(slot, c, Math.max(3, Math.min(x, w - size - 3)), Math.max(4, y), size);
+    x = Math.max(3, Math.min(x, w - size - 3));
+    y = Math.max(4, y);
+    speedo(slot, c, x, y, size);
     if (!two && w >= 820 && h >= 500) {
       const d = Math.min(w * 0.15, 168),
         left = w - d - edge + 4,
@@ -185,36 +187,12 @@ export function instruments(renderer, race, options) {
         pins[i].place(left + q.x * k - s / 2, foot + (136 - q.y) * k - s / 2, s);
       });
     }
-    // Only the other human gets a roof tag. It tracks the actual rendered
-    // body, including jumps, through the current camera and scissor.
-    if (race.two && other?.visible && view) {
-      tip.copy(other.position);
-      tip.y += 1.88;
-      const distance = tip.distanceTo(view.position);
-      tip.project(view);
-      const left = w * (1 + tip.x) * 0.5,
-        bottom = h * (1 + tip.y) * 0.5;
-      if (
-        distance < 51 &&
-        tip.z < 1 &&
-        tip.z > 0 &&
-        left > 19 &&
-        left < w - 19 &&
-        bottom > h * 0.25 &&
-        bottom < h * 0.81
-      ) {
-        const tag = tags[1 - slot];
-        const d = Math.min(small ? 40 : 52, Math.max(32, 54 - distance * 0.55));
-        art.pennant(tag.fit(52), 1 - slot, paints[1 - slot]);
-        tag.place(left - d / 2, bottom, d);
-      }
-    }
-    const short = w < 475 || h < 400;
+    let sign = null;
     const margin = stacked
       ? slot === 1
         ? 9
         : w < 711
-          ? 100
+          ? 110
           : topBar
       : two
         ? Math.max(66, Math.min(90, h * 0.16 + 10))
@@ -238,11 +216,54 @@ export function instruments(renderer, race, options) {
     } else {
       const call = art.raceCall(c, race.tick);
       if (call) {
-        const d = Math.min(w * (two ? 0.5 : 0.62), h * 0.8, short ? 224 : 330, safeWidth);
+        // One letter size for every message in this view.
+        const cap = Math.min(28, Math.max(16, 13 + Math.min(w, h * 1.6) * 0.0105));
+        // The gauge shares this height only when it hangs from the same edge.
+        const beneath = h - y - tall,
+          level = y + tall > h * 0.5 && beneath < margin + cap * 4,
+          onLeft = x + size / 2 < w / 2;
+        const from = level && onLeft ? x + size + 7 : 8,
+          to = level && !onLeft ? x - 7 : w - 8;
+        const shape = art.callShape(call[0], c.combo, cap, to - from, w - 16);
+        const unit = shape.cap / art.CALL.cap,
+          wide = shape.wide * shape.cap,
+          deep = (shape.lines.length - 1) * 1.72 * shape.cap + shape.cap * 2.3;
+        // As near the middle of the view as the gauge allows.
+        const middle = shape.under ? w / 2 : Math.min(to - wide / 2, Math.max(from + wide / 2, w / 2));
+        const top = shape.under && level ? h - y + 6 : margin;
         const plate = calls[slot];
-        art.callout(plate.fit(d), call, c.combo);
-        plate.place(sideCall(d), h - margin - d * 0.2 - 4, d, undefined, pop(slot, call[0] + c.combo));
+        sign = [middle - wide / 2, middle + wide / 2, h - top - deep, h - top];
+        art.callout(plate.fit(art.CALL.w * unit), call, shape, c.combo);
+        plate.place(middle - (art.CALL.w * unit) / 2, h - top - deep / 2 - (art.CALL.h * unit) / 2, art.CALL.w * unit, undefined, pop(slot, call[0] + c.combo));
       } else said[slot].key = "";
+    }
+    // Only the other human gets a roof tag. It tracks the actual rendered
+    // body, including jumps, through the current camera and scissor.
+    if (race.two && other?.visible && view) {
+      tip.copy(other.position);
+      tip.y += 1.88;
+      const distance = tip.distanceTo(view.position);
+      tip.project(view);
+      const left = w * (1 + tip.x) * 0.5,
+        bottom = h * (1 + tip.y) * 0.5;
+      if (
+        distance < 51 &&
+        tip.z < 1 &&
+        tip.z > 0 &&
+        left > 19 &&
+        left < w - 19 &&
+        bottom > h * 0.25 &&
+        bottom < h * 0.81
+      ) {
+        const tag = tags[1 - slot];
+        const d = Math.min(small ? 40 : 52, Math.max(32, 54 - distance * 0.55));
+        // It never covers the driver's own gauge or message.
+        const covers = (b) => b && left + d / 2 > b[0] && left - d / 2 < b[1] && bottom + d * 0.83 > b[2] && bottom < b[3];
+        if (!covers([x, x + size, y, y + tall]) && !covers(sign)) {
+          art.pennant(tag.fit(52), 1 - slot, paints[1 - slot]);
+          tag.place(left - d / 2, bottom, d);
+        }
+      }
     }
   }
   // Stickers land with a small slap.
