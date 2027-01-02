@@ -13,14 +13,16 @@ float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f)
   return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
 float fbm(vec2 p){ float a = .5, s = 0.; for (int i = 0; i < 4; i++) { s += a * vnoise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 7.3; a *= .5; } return s; }
 `;
+/** Lamps the road can mirror as streaks. The first twelve also light what stands around them. */
+export const LAMPS = 16;
 // Street lamps and lanterns near the rider, in world space with their strength.
 export const lamps = /* glsl */`
 #ifdef LAMPS
-uniform vec4 uLamps[8]; uniform vec3 uLampTint;
+uniform vec4 uLamps[${LAMPS}]; uniform float uLampHue[${LAMPS}]; uniform vec3 uLampTint, uLampRose;
 vec3 lamplight(vec3 p, vec3 n){
-  float s = 0.;
-  for (int i = 0; i < 8; i++) { vec3 d = uLamps[i].xyz - p; float q = dot(d, d), w = uLamps[i].w; s += w * (.4 + .6 * max(0., dot(n, d) / sqrt(q))) * smoothstep(0., 1., 62. * w * w / (q + 20. * w)); }
-  return uLampTint * min(s, 1.25);
+  float s = 1e-4; vec3 c = vec3(0.);
+  for (int i = 0; i < 12; i++) { vec3 d = uLamps[i].xyz - p; float q = dot(d, d), w = uLamps[i].w; w *= (.4 + .6 * max(0., dot(n, d) / sqrt(q))) * smoothstep(0., 1., 62. * w * w / (q + 20. * w)); s += w; c += w * mix(uLampTint, uLampRose, uLampHue[i]); }
+  return c * min(1., 1.02 / s);
 }
 #endif
 `;
@@ -54,8 +56,8 @@ export function createAir() {
   return {
     uSun: { value: new T.Vector3(0.4, 0.6, -0.7).normalize() }, uLight: { value: v3("#ffffff") }, uShade: { value: v3("#8fa0d8") },
     uRim: { value: v3("#fff4d8") }, uFog: { value: v3("#bfe3f7") }, uGlow: { value: v3("#fff0cf") }, uHaze: { value: 0.0022 },
-    uTime: { value: 0 }, uWind: { value: 0.5 }, uNight: { value: 0 },
-    uLamps: { value: Array.from({ length: 8 }, () => new T.Vector4(0, -99, 0, 0)) }, uLampTint: { value: v3("#ffa047") }, uShown: { value: 1 },
+    uTime: { value: 0 }, uWind: { value: 0.5 }, uNight: { value: 0 }, uMoon: { value: new T.Vector3(0, 1, 0) },
+    uLamps: { value: Array.from({ length: LAMPS }, () => new T.Vector4(0, -99, 0, 0)) }, uLampHue: { value: new Float32Array(LAMPS) }, uLampTint: { value: v3("#ffa047") }, uLampRose: { value: v3("#ff5b4a") }, uShown: { value: 1 },
   };
 }
 
@@ -66,7 +68,7 @@ ${shadowGlsl.vertexHead}
 uniform float uTime, uWind;
 varying vec3 vWorld, vNormal, vTone; varying vec2 vUv2;
 #ifdef SKIN
-  attribute float flap; uniform vec3 uPalette[PALETTE]; varying float vSlot; uniform float uGust;
+  attribute float flap; uniform vec3 uPalette[PALETTE]; varying float vSlot; uniform float uGust, uLift; uniform vec3 uDrag;
 #endif
 #ifdef INK
   uniform float uInk;
@@ -91,8 +93,17 @@ void main(){
   #include <skinnormal_vertex>
   #include <skinning_vertex>
   #ifdef SKIN
-    float beat = uTime * 15. + position.y * 17. + position.x * 9.;
-    transformed += (vec3(0., .25, 1.) * (.55 + .45 * sin(beat)) + vec3(.55 * sin(beat * .73 + 1.3), 0., 0.)) * flap * uGust * .05;
+    // Cloth and hair stream with the wind. A wave runs from root to tip, quicker the faster it blows.
+    if (flap > 0.) {
+      float beat = uTime * (10. + uGust * 8.) - flap * 4. + position.y * 11. + position.x * 7.;
+      vec3 wind = uDrag * uGust + vec3(0., .22 * uGust + uLift, 0.);
+      #ifdef USE_SKINNING
+        // What hangs in front is blown past the body and never through it.
+        vec3 front = normalize((skinMatrix * vec4(0., 0., 1., 0.)).xyz);
+        wind += front * step(.03, position.z) * (max(0., -dot(wind, front)) + .12 * uGust);
+      #endif
+      transformed += (wind * (.62 + .38 * sin(beat)) + vec3(uDrag.z, 0., -uDrag.x) * uGust * .5 * sin(beat * .73 + 1.3)) * flap * .062;
+    }
   #endif
   vec4 worldPosition = vec4(transformed, 1.);
   vec3 wn = objectNormal;
@@ -197,7 +208,7 @@ void main(){
   #endif
   #ifdef LAMPS
     vec3 glow = lamplight(vWorld, n);
-    c = c * (1. - .4 * min(1., glow.r)) + (mix(vec3(dot(vTone, vec3(.34))), vTone, .6) * 1.25 + .05) * glow;
+    c = c * (1. - mix(.4, .66, uNight) * min(1., glow.r)) + (mix(vec3(dot(vTone, vec3(.34))), vTone, .6) * mix(1.25, .98, uNight) + .05) * glow;
   #endif
   #ifdef EMIT
     c = mix(c, vTone, burn);
@@ -227,7 +238,7 @@ export function toon(shared, { rim = 0.3, blur = 0.05, sway, leaf, palette, ink,
     name, defines, side: ink ? T.BackSide : side, lights: true, vertexColors: true,
     uniforms: {
       ...T.UniformsUtils.clone(T.UniformsLib.lights), ...shared,
-      ...(palette && { uPalette: palette, uGust: { value: 0.4 } }), ...(ink && { uInk: { value: ink } }), ...(leaf && { uLeaf: { value: leaf } }),
+      ...(palette && { uPalette: palette, uGust: { value: 0.4 }, uLift: { value: 0 }, uDrag: { value: new T.Vector3(0, 0, 1) } }), ...(ink && { uInk: { value: ink } }), ...(leaf && { uLeaf: { value: leaf } }),
     },
     vertexShader: vertex, fragmentShader: fragment,
   });

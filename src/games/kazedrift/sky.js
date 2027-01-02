@@ -44,18 +44,20 @@ function billows(seed, kind) {
       }
     }
   }
-  const tall = kind === "aozora", dusk = kind === "yugure";
+  const tall = kind === "aozora", dusk = kind === "yugure", night = !tall && !dusk;
+  /** Keep a window open around the moon at 25 degrees, so clouds frame it. */
+  const aside = (x, room) => (night && Math.abs(x - 25) < room ? 25 + (x < 23 ? -room : room) : x);
   // A bank far out over the water, then the middle distance, then the giants.
   for (let i = 0; i < 17; i++) cumulus(-116 + i * 14.4 + between(-4, 4), between(0.1, 0.9), between(13, 24), between(2.2, 5.4) * (dusk ? 0.7 : 1), 0, 0.72, 2 + Math.floor(rng() * 3));
   const giants = tall ? [[34, 1.2, 50, 33, 3], [-46, 2.2, 42, 23, 3], [92, 1, 46, 27, 3], [-98, 2, 40, 20, 3], [-6, 1.4, 26, 11, 2]]
-    : dusk ? [[-32, 2.5, 46, 15, 3], [64, 2, 44, 17, 3], [-92, 2, 42, 14, 3], [106, 3, 34, 11, 2]] : [[40, 1.5, 48, 17, 3], [-52, 2, 42, 14, 3], [100, 1, 38, 12, 2], [-104, 2, 36, 11, 2]];
+    : dusk ? [[-32, 2.5, 46, 15, 3], [64, 2, 44, 17, 3], [-92, 2, 42, 14, 3], [106, 3, 34, 11, 2]] : [[62, 1.5, 50, 19, 3], [-24, 1.4, 50, 15, 3], [22, 0.6, 34, 6.4, 3], [108, 1, 38, 13, 2], [-84, 2, 42, 13, 2]];
   for (const [x, y, w, h, n] of giants) {
     cumulus(x + between(-5, 5), y, w, h, 20, 0.22, n);
     cumulus(x + w * 0.34, y - 0.4, w * 0.5, h * 0.36, 34, 0.1, 2);
     cumulus(x - w * 0.36, y - 0.2, w * 0.46, h * 0.3, 32, 0.14, 2);
   }
-  for (let i = 0; i < 9; i++) cumulus(-112 + i * 27 + between(-7, 7), between(17, 33), between(7, 15), between(2, 3.8), 9, 0.05, 1 + Math.floor(rng() * 2));
-  for (let i = 0; i < 14; i++) cumulus(-116 + i * 17 + between(-6, 6), between(9, 40), between(2.5, 6), between(0.8, 1.7), 6, 0.12, 1);
+  for (let i = 0; i < 9; i++) cumulus(aside(-112 + i * 27 + between(-7, 7), 20), between(17, 33), between(7, 15), between(2, 3.8), 9, 0.05, 1 + Math.floor(rng() * 2));
+  for (let i = 0; i < 14; i++) cumulus(aside(-116 + i * 17 + between(-6, 6), 11), between(9, 40), between(2.5, 6), between(0.8, 1.7), 6, 0.12, 1);
   return balls;
 }
 
@@ -85,7 +87,7 @@ const flat = /* glsl */`out vec2 vUv; void main(){ vUv = position.xy * .5 + .5; 
 const paintFragment = /* glsl */`
 precision highp float;
 ${noise}
-uniform sampler2D uRelief, uFacts; uniform vec3 uHot, uLit, uMid, uDim, uDeep, uMist, uEdge; uniform vec2 uStep, uToward; uniform float uCirrus, uDusk;
+uniform sampler2D uRelief, uFacts; uniform vec3 uHot, uLit, uMid, uDim, uDeep, uMist, uEdge; uniform vec2 uStep, uToward; uniform vec3 uMoonAt; uniform float uCirrus, uDusk;
 in vec2 vUv; layout(location = 0) out vec4 paint;
 void main(){
   vec2 deg = vec2((vUv.x - .5) * ${WIDE}., ${LOW}. + vUv.y * ${TOP - LOW}.);
@@ -102,11 +104,14 @@ void main(){
     vec4 q2 = texture(uRelief, p2); c += vec4(q2.xyz * q2.a, q2.a) * w;
   }
   float cover = a.a / soft; vec3 col = vec3(0.); float alpha = 0.;
+  // The moon is close enough to light every cloud from its own side.
+  vec2 toMoon = uMoonAt.xy - deg; float reach = exp(-length(toMoon) * .045) * uMoonAt.z;
+  vec2 toward = normalize(mix(uToward, toMoon / max(1., length(toMoon)) + vec2(0., .25), uMoonAt.z));
   if (cover > .01) {
     b /= max(a.a, 1e-4);
     vec3 fine = normalize(a.xyz / a.a * 2. - 1.), wide = normalize(c.xyz / max(c.a, 1e-4) * 2. - 1.);
     vec3 n = normalize(fine * .8 + wide * .5);
-    float l = dot(n, normalize(vec3(uToward, .42)));
+    float l = dot(n, normalize(vec3(toward, .42)));
     float h = b.x, grain = (fbm(deg * 2.3 + 3.) - .47) * .34;
     l += (h - .6) * .52 + grain - .06;
     float under = smoothstep(0., .5, b.z);
@@ -115,11 +120,12 @@ void main(){
     col = mix(col, uLit, smoothstep(.34, .56, l));
     col = mix(col, uHot, smoothstep(.66, .92, l));
     // Light caught on the side nearest the sun.
-    vec2 sunward = normalize(uToward) * uStep * 7.;
+    vec2 sunward = toward * uStep * 7.;
     float open = 1. - texture(uRelief, at + sunward).a, open2 = 1. - texture(uRelief, at + sunward * 2.2).a;
-    col = mix(col, uEdge, clamp(open * .75 + open2 * .25, 0., 1.) * (.55 + .45 * uDusk) * smoothstep(.0, .35, h + .1));
+    col = mix(col, uEdge, clamp(open * .75 + open2 * .25, 0., 1.) * (.55 + .45 * max(uDusk, reach)) * smoothstep(.0, .35, h + .1));
     float mist = clamp(b.y + (1. - under) * .5 + .28 * smoothstep(8., 0., deg.y), 0., .94);
     col = mix(col, uMist, mist);
+    col += uEdge * vec3(.30, .34, .40) * reach * reach * (1. - smoothstep(.5, 1., cover * b.w)) * .8;
     alpha = smoothstep(.18, .7, cover) * mix(smoothstep(.15, .75, b.z + fbm(deg * vec2(.9, 2.2)) * .9 - .25), 1., smoothstep(.35, .8, b.z));
   }
   // Ice high up, drawn out by the wind.
@@ -187,17 +193,31 @@ vec3 heaven(vec3 ray, float el){
   }
   return c;
 }
+// One layer of stars on a loose grid. Returns brightness and a hue.
+vec2 speckle(vec2 g, float least, float most, float keep){
+  vec2 id = floor(g), f = fract(g), r = hash2(id); float m = hash(id + 7.); vec2 q = f - .14 - r * .72; float d = length(q);
+  float size = mix(least, most, m * m * m * m), tw = .72 + .28 * sin(uTime * (1.3 + 3. * r.x) + 40. * r.y);
+  // The few brightest ones carry a fine cross of light.
+  float cross4 = step(.93, m) * (exp(-abs(q.x) * 90.) * exp(-abs(q.y) * 9.) + exp(-abs(q.y) * 90.) * exp(-abs(q.x) * 9.)) * .75;
+  return vec2((smoothstep(size, size * .25, d) * mix(.45, 1., m) + cross4) * tw * step(keep, hash(id + 31.)), r.y);
+}
+uniform vec3 uMoon;
 vec3 stars(vec3 ray, vec3 c, float el, float az){
-  vec2 g = vec2(az * cos(el / DEG), el) * .8, id = floor(g), f = fract(g); vec2 r = hash2(id);
-  float m = hash(id + 7.), d = length(f - .12 - r * .76), size = mix(.02, .085, m * m * m);
-  float tw = .7 + .3 * sin(uTime * (1.5 + 3. * r.x) + 40. * r.y);
-  c += mix(vec3(.75, .85, 1.), vec3(1., .9, .75), r.y) * smoothstep(size, size * .3, d) * tw * step(.34, m) * smoothstep(2., 18., el);
-  float band = exp(-pow((el - 30. - az * .25) / 11., 2.)); c += vec3(.12, .15, .32) * band * (.35 + .65 * fbm(vec2(az - el, el + az * .4) * .11));
-  vec3 right = normalize(cross(uSun, vec3(0., 1., 0.))), up = cross(right, uSun);
-  vec2 q = vec2(dot(ray, right), dot(ray, up)) * 17.; float front = step(0., dot(ray, uSun));
-  float disc = smoothstep(1., .96, length(q)), bite = smoothstep(.96, 1., length(q - vec2(.46, .2)) / .93);
-  c += vec3(.35, .45, .8) * exp(-length(q) * .55) * front * .8;
-  return mix(c, vec3(1., .98, .9), disc * bite * front);
+  vec2 flatSky = vec2(az * cos(el / DEG), el); float high = smoothstep(1., 16., el);
+  float band = exp(-pow((el - 34. + az * .32) / 12., 2.)), dusty = fbm(vec2(az - el, el + az * .4) * .11);
+  vec2 q = vec2(dot(ray, normalize(cross(uMoon, vec3(0., 1., 0.)))), dot(ray, cross(normalize(cross(uMoon, vec3(0., 1., 0.))), uMoon))) * 15.6;
+  float r = length(q) + 9. * step(dot(ray, uMoon), 0.), calm = smoothstep(1., 4.2, r); // the moon outshines what stands near it
+  vec2 big = speckle(flatSky * .55, .022, .085, .25), small = speckle(flatSky * 1.7 + 30., .035, .10, .3 - .3 * band), dust = speckle(flatSky * 3.9 + 70., .05, .14, .62 - .5 * band);
+  c += vec3(.10, .13, .30) * band * (.25 + .9 * dusty * dusty * 1.6) * high;
+  c += mix(vec3(.74, .85, 1.), vec3(1., .88, .74), smoothstep(.55, .95, big.y)) * big.x * high * calm;
+  c += mix(vec3(.66, .78, 1.), vec3(1., .92, .84), small.y) * (small.x * .62 + dust.x * .36) * high * calm;
+  // Halo: a wide veil, a tight glow and one thin ring, as through sea air.
+  c += vec3(.34, .46, .84) * exp(-r * .42) * .72 + vec3(.55, .66, .95) * exp(-r * 1.5) * .9 * step(1., r);
+  c += vec3(.30, .38, .62) * exp(-pow((r - 3.1) * 2.1, 2.)) * .22;
+  // The face of a full moon: bright limb, soft grey seas and a few pale rays.
+  float seas = smoothstep(.46, .66, fbm(q * 1.55 + 3.7) * .8 + .32 * exp(-dot(q - vec2(-.3, .28), q - vec2(-.3, .28)) * 5.) - .12 * length(q)), fine = vnoise(q * 11.);
+  vec3 face = mix(vec3(1., .985, .93), vec3(.78, .83, .95), seas * .62 + .06 * fine); face = mix(face, vec3(1., .97, .88), smoothstep(.72, 1., r) * .6);
+  return mix(c, face, smoothstep(1.012, .988, r));
 }
 // The painting covers 240 degrees. Behind the rider it starts over from the other
 // edge. Each join follows a ragged brush line, so no cloud mirrors or stops short.
@@ -239,7 +259,7 @@ void main(){
     vec3 above = mix(uSeaSky, uLow, .3) * (1. - q.a) + q.rgb;
     sea = mix(sea, above, graze * .5);
     // Sparkles. Broad under the sun, a few everywhere.
-    vec2 flatSun = normalize(uSun.xz + 1e-4); float along = max(0., dot(normalize(ray.xz), flatSun));
+    vec2 flatSun = normalize(uMoon.xz + 1e-4); float along = max(0., dot(normalize(ray.xz), flatSun));
     float path = uDisc > .5 ? pow(along, 60.) : .17 + .34 * pow(along, 4.);
     vec2 g = p * .62 / (1. + t * .0045); float spark = vnoise(g * 1.9 + vec2(uTime * .5, -uTime * .6)) * vnoise(g * 2.7 - vec2(uTime * .3, uTime * .8));
     sea = mix(sea, uGlint, smoothstep(.62 - .34 * path, .7 - .3 * path, spark) * clamp(path * 1.5, .0, .95));
@@ -302,7 +322,7 @@ function bake(renderer, id, mood, seed, width) {
   const clouds = new T.WebGLRenderTarget(width, height, options);
   const q = mood.cloud;
   pass(renderer, clouds, paintFragment, {
-    uRelief: { value: relief.textures[0] }, uFacts: { value: relief.textures[1] }, uStep: { value: step }, uToward: { value: new T.Vector2(q.side, q.lift + 0.25).normalize() },
+    uRelief: { value: relief.textures[0] }, uFacts: { value: relief.textures[1] }, uStep: { value: step }, uToward: { value: new T.Vector2(q.side, q.lift + 0.25).normalize() }, uMoonAt: { value: new T.Vector3(...(mood.moon ?? [0, 0]), mood.moon ? 1 : 0) },
     uCirrus: { value: mood.cirrus }, uDusk: { value: mood.disc === 1 ? 1 : 0 }, ...colours({ uHot: "hot", uLit: "lit", uMid: "mid", uDim: "shade", uDeep: "deep", uMist: "haze", uEdge: "rim" }, q),
   });
   const land = new T.WebGLRenderTarget(Math.min(4096, width), 256, options);
