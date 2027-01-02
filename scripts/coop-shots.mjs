@@ -7,11 +7,11 @@ const bistro = {
 };
 export const scenes = {
   crumbcircuit: [
-    ["toast", { cover: 0, "toast-dash": 185, "toast-arch": 325 }, { coopMode: "solo" }],
-    ["sofa", { "sofa-sprint": 481 }, { coopMode: "solo", character: "pop" }],
-    ["moon", { "moon-lap": 654 }, { coopMode: "solo", character: "bolt" }],
-    ["bath", { "bath-foam": 574, "bath-leap": 894 }, { coopMode: "solo" }],
-    ["toast", { "toast-split": 218 }, { character: "zip", partner: "bolt" }],
+    ["toast", { "toast-arch": 308 }, { coopMode: "solo" }],
+    ["sofa", { "sofa-hoop": 292 }, { coopMode: "solo", character: "pop" }],
+    ["moon", { "moon-roll": 832 }, { coopMode: "solo", character: "bolt" }],
+    ["bath", { cover: 200, "bath-hoop": 294 }, { coopMode: "solo" }],
+    ["bath", { "bath-split": 385 }, { character: "zip", partner: "bolt" }],
   ],
   bentokitchen: [
     ["story", { bistro: 795 }, { campaign: bistro }],
@@ -101,6 +101,13 @@ export function director(game, stageId, camera, ended) {
       // Keep the gate on the left and the sailboat on the right in frame.
       camera.position.set(0, 11, 22);
       camera.lookAt(0, 1.4, -1);
+    }
+    if (name === "cover" && stageId === "bath") {
+      // Zip leaves the ramp as the cat reaches over and a rival rolls through the hoop.
+      camera.position.set(-5.77, 1.68, -13.74);
+      camera.lookAt(0.1, 2.31, -20.22);
+      camera.fov = 47;
+      camera.updateProjectionMatrix();
     }
     if (name === "cover" && stageId === "riviera-terrace") {
       camera.position.set(0, 1.55, -61.1);

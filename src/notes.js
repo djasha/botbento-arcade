@@ -119,6 +119,8 @@ const own = {
     n("2026-12-23", "Block Zero opens", "Private matches, public servers, bots, the Gunsmith and a ranked two-minute run."),
   ],
   crumbcircuit: [
+    n("2027-01-02", "Bubble Bay", "Race around a full bathtub, jump past the running tap and drift through foam. Dodge rolling bath bombs or boost into a rubber duck to send it flying. Try the fourth track solo, in split-screen or online."),
+    n("2027-01-02", "A new look", "All four tracks, cars and drivers have richer lighting and textures, and the cat has new fur. The dials, map and race messages fit phones and split-screen. With a fast graphics card, try Ultra, one step above High under Graphics quality."),
     n("2027-01-02", "Ready on the grid", "The game checks effects while your course loads to reduce pauses when the lights change or you hit your first boost."),
     n("2027-01-02", "Back on track", "Continue opens on your saved course. Fast displays keep the picture steady through brief dips, and the podium loads with the track for a quicker finish photo."),
     n("2027-01-01", "Straight to the countdown", "On supported browsers, the race now prepares sound in the background while the track loads. The engines and race effects share one audio output."),

@@ -7,9 +7,9 @@ const list = (id, ...rows) => rows.map(([mark, alt, crop], i) => ({
 const close = [280, 250, 1360, 765];
 export const shots = {
   crumbcircuit: list("crumbcircuit",
-    ["toast-dash", "Zip and the pack race toward the kitten on Toast Terrace"], ["sofa-sprint", "Pop takes on the blanket fort in the lounge"],
-    ["moon-lap", "Bolt races past the moon lamps in the loft"], ["toast-split", "Zip rolls above Bolt on the first jump in split-screen"],
-    ["toast-arch", "A dash under the iced doughnut on the breakfast table"]),
+    ["toast-arch", "A rival flies through the gold hoop under the iced doughnut on Toast Terrace"], ["bath-hoop", "Zip chases the pack past a pink rubber duck in Bubble Bay"],
+    ["sofa-hoop", "Pop drifts below a hoop jump on Sofa Speedway"], ["moon-roll", "Bolt rolls through a gold hoop beside the moon lamp in the loft"],
+    ["bath-split", "Zip launches a rubber duck beside Bolt in split-screen"]),
   kazedrift: list("kazedrift",
     ["tide", "Aoi tucks along the Aozora coast above a mirror of summer clouds"], ["slide", "A powerslide throws a fan of water as a kei van climbs past"],
     ["dusk", "The low sun and amber puddles of Yugure Pass"], ["lanterns", "Paper lanterns over the last stretch of Shiozaki Night"]),
