@@ -1,10 +1,11 @@
 import * as T from "three";
 import { HALF, random } from "./course.js";
-import { raw } from "./shape.js";
+import { Clay, join, raw } from "./shape.js";
 
 // The coast around the road. One height function gives the hill, the slope to
 // the sea and the sea bed, so grass, trees, surf and houses all agree.
-const STEP = 4, NEAR = 14, CELL = 6;
+const STEP = 4, NEAR = 14, CELL = 6, ROWS = 8;
+export const FAR = 240;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const ease = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
@@ -45,9 +46,9 @@ export function createLand(track, mood) {
     const rise = (wall(d) ? 1.55 : 0) + 0.66 * t - 0.45 * 5 * (1 - Math.exp(-t / 5));
     return roadY + cap * (1 - Math.exp(-rise / cap)) * (0.8 + 0.45 * broad) + (fine - 0.5) * Math.min(3.4, t * 0.2);
   }
-  const near = { h: 0, side: 0, away: 0, d: 0, y: 0 };
+  const here = { h: 0, side: 0, away: 0, d: 0, y: 0 };
   /** Ground anywhere on the map, with the distance to the closest stretch of road. */
-  function ground(x, z, out = near) {
+  function ground(x, z, out = here) {
     let w = 0, y = 0, side = 0, d = 0, best = Infinity;
     for (let i = 0; i < road.length; i += 6) {
       const dx = x - road[i], dz = z - road[i + 2], q = dx * dx + dz * dz;
@@ -78,75 +79,105 @@ export function createLand(track, mood) {
     return mixed;
   }
 
-  // Two meshes in one: a fine ribbon beside the road and a wide grid beyond it.
+  // Two surfaces in one: a fine ribbon beside the road and a wide grid beyond it. The
+  // grid keeps its 6 m cells where the ground is close or broken and joins them into
+  // 12, 24 and 48 m ones where a rider could not tell. Both come twice, the second
+  // time for stretches more than `FAR` metres ahead.
   const pad = 190, west = x0 - pad, east = x1 + pad, north = z0 - 150, south = z1 + 110;
-  const cols = Math.ceil((east - west) / CELL), rows = Math.ceil((south - north) / CELL), heights = new Float32Array((cols + 1) * (rows + 1)), aside = new Float32Array(heights.length);
+  const cols = Math.ceil((east - west) / CELL / 8) * 8, rows = Math.ceil((south - north) / CELL / ROWS) * ROWS, wide = cols + 1, heights = new Float32Array(wide * (rows + 1)), aside = new Float32Array(heights.length), level = new Float32Array(heights.length);
   for (let r = 0; r <= rows; r++) for (let c = 0; c <= cols; c++) {
-    const g = ground(west + c * CELL, north + r * CELL), k = r * (cols + 1) + c;
+    const g = ground(west + c * CELL, north + r * CELL), k = r * wide + c;
     aside[k] = g.away;
     heights[k] = g.h;
+    level[k] = g.h - 2.6 * ease(NEAR + 1.5, NEAR - 4, g.away); // tucked under the ribbon
   }
-  const chunks = [], bandRows = 72;
-  for (let band = 0; band * bandRows < rows; band++) {
-    const a = band * bandRows, b = Math.min(rows, a + bandRows), p = [], c = [], n = [], ix = [], map = new Int32Array((b - a + 1) * (cols + 1)).fill(-1);
-    const H = (r, q) => heights[clamp(r, 0, rows) * (cols + 1) + clamp(q, 0, cols)];
-    const vertex = (r, q) => {
-      const slot = (r - a) * (cols + 1) + q;
-      if (map[slot] >= 0) return map[slot];
-      const i = r * (cols + 1) + q, x = west + q * CELL, z = north + r * CELL;
-      const nx = H(r, q - 1) - H(r, q + 1), nz = H(r - 1, q) - H(r + 1, q), l = Math.hypot(nx, 2 * CELL, nz);
-      const y = heights[i] - 2.6 * ease(NEAR + 1.5, NEAR - 4, aside[i]);
-      p.push(x, y, z); n.push(nx / l, (2 * CELL) / l, nz / l); c.push(...colour(x, heights[i], z, (2 * CELL) / l, aside[i]));
-      return (map[slot] = p.length / 3 - 1);
+  const bands = rows / ROWS, H = (r, q) => heights[clamp(r, 0, rows) * wide + clamp(q, 0, cols)];
+  const shown = (r, q) => { const i = r * wide + q; return Math.max(heights[i], heights[i + 1], heights[i + wide], heights[i + wide + 1]) >= -1.2 && Math.max(aside[i], aside[i + 1], aside[i + wide], aside[i + wide + 1]) >= NEAR - 5; };
+  /** Would one flat square of `n` cells pass for the ground it covers? */
+  function smooth(r, q, n, back) {
+    let close = Infinity;
+    for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) close = Math.min(close, aside[(r + j) * wide + q + i]);
+    if (close < (back ? 26 : 34)) return false;
+    const seen = Math.hypot(close, back), slack = 0.05 + seen * 0.0052, a = level[r * wide + q], b = level[r * wide + q + n], c = level[(r + n) * wide + q], d = level[(r + n) * wide + q + n];
+    for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) {
+      const u = i / n, v = j / n, y = level[(r + j) * wide + q + i];
+      if (y < -3 && a < -2 && b < -2 && c < -2 && d < -2) continue; // the sea covers it
+      if (Math.abs((a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v - y) > slack) return false;
+    }
+    return true;
+  }
+  function surface(back) {
+    const corner = new Uint8Array(heights.length), leaves = Array.from({ length: bands }, () => []);
+    const cut = (r, q, n, band) => {
+      if (n > 1 && !smooth(r, q, n, back)) { const h = n / 2; cut(r, q, h, band); cut(r, q + h, h, band); cut(r + h, q, h, band); cut(r + h, q + h, h, band); return; }
+      let any = false;
+      for (let j = 0; j < n && !any; j++) for (let i = 0; i < n && !any; i++) any = shown(r + j, q + i);
+      if (!any) return;
+      leaves[band].push([r, q, n]);
+      for (const k of [r * wide + q, r * wide + q + n, (r + n) * wide + q, (r + n) * wide + q + n]) corner[k] = Math.max(corner[k], n);
     };
-    for (let r = a; r < b; r++) for (let q = 0; q < cols; q++) {
-      const i = r * (cols + 1) + q;
-      if (Math.max(heights[i], heights[i + 1], heights[i + cols + 1], heights[i + cols + 2]) < -1.2) continue;
-      if (Math.max(aside[i], aside[i + 1], aside[i + cols + 1], aside[i + cols + 2]) < NEAR - 5) continue;
-      const e = vertex(r, q), f = vertex(r, q + 1), g = vertex(r + 1, q), h = vertex(r + 1, q + 1);
-      ix.push(e, g, f, f, g, h);
-    }
-    chunks.push({ p, c, n, ix, a: north + a * CELL, b: north + b * CELL });
-  }
-  const across = [HALF + 0.35, 5.5, 6.15, 7.1, 8.6, 10.6, NEAR, NEAR + 1.6], e = {}, f = {};
-  for (const sign of [-1, 1]) for (let i = 0; i < count - 1; i++) {
-    track.sample(from + i * STEP + STEP, 0, e);
-    const chunk = chunks[clamp(Math.floor((e.z - north) / (CELL * bandRows)), 0, chunks.length - 1)];
-    const base = chunk.p.length / 3, sub = 2;
-    for (let j = 0; j <= sub; j++) {
-      const d = from + i * STEP + (j / sub) * STEP;
-      track.sample(d, 0, e);
-      for (let k = 0; k < across.length; k++) {
-        const o = across[k] * sign, x = e.x + e.cos * o, z = e.z + e.sin * o, last = k === across.length - 1;
-        const at = q => profile(q, e.y, d, e.x + e.cos * q, e.z + e.sin * q);
-        let y = k < 5 ? at(o) : ground(x, z, f).h;
-        if (last) y -= 1.9;
-        const rise = (at(o + 0.5) - at(o - 0.5)), nl = Math.hypot(rise, 1);
-        chunk.p.push(x, y, z);
-        chunk.n.push((-rise * e.cos) / nl, 1 / nl, (-rise * e.sin) / nl);
-        chunk.c.push(...colour(x, y, z, 1 / nl, across[k]));
+    const big = back ? 8 : 4;
+    for (let r = 0; r < rows; r += big) for (let q = 0; q < cols; q += big) cut(r, q, big, Math.floor(r / ROWS));
+    return leaves.map(list => {
+      const k = new Clay(), map = new Map();
+      const vertex = (r, q) => {
+        const i = r * wide + q;
+        if (map.has(i)) return map.get(i);
+        const x = west + q * CELL, z = north + r * CELL, nx = H(r, q - 1) - H(r, q + 1), nz = H(r - 1, q) - H(r + 1, q), l = Math.hypot(nx, 2 * CELL, nz), ny = (2 * CELL) / l;
+        // A corner of a large square stands for all the colours around it.
+        const sum = [0, 0, 0], reach = corner[i] > 1 ? corner[i] * CELL * 0.4 : 0, spots = reach ? [[0, 0], [1, 0.3], [-0.3, 1], [-1, -0.3], [0.3, -1]] : [[0, 0]];
+        for (const [u, v] of spots) { const c = colour(x + u * reach, heights[i], z + v * reach, ny, aside[i]); for (let j = 0; j < 3; j++) sum[j] += c[j] / spots.length; }
+        const at = k.vert(x, level[i], z, nx / l, ny, nz / l, 0, 0, sum);
+        map.set(i, at);
+        return at;
+      };
+      for (const [r, q, n] of list) {
+        // Walk the edge. Where a neighbour is cut finer, its corners join this one's, so no gap can open.
+        const ring = [];
+        for (let i = 0; i < n; i++) if (!i || corner[r * wide + q + i]) ring.push([r, q + i]);
+        for (let i = 0; i < n; i++) if (!i || corner[(r + i) * wide + q + n]) ring.push([r + i, q + n]);
+        for (let i = 0; i < n; i++) if (!i || corner[(r + n) * wide + q + n - i]) ring.push([r + n, q + n - i]);
+        for (let i = 0; i < n; i++) if (!i || corner[(r + n - i) * wide + q]) ring.push([r + n - i, q]);
+        if (ring.length === 4) {
+          const [e, f, h, g] = ring.map(([a, b]) => vertex(a, b));
+          k.tri(e, g, f); k.tri(f, g, h);
+          continue;
+        }
+        const mid = vertex(r + n / 2, q + n / 2), edge = ring.map(([a, b]) => vertex(a, b));
+        for (let i = 0; i < edge.length; i++) k.tri(mid, edge[(i + 1) % edge.length], edge[i]);
       }
-    }
-    const w = across.length;
-    for (let j = 0; j < sub; j++) for (let k = 0; k < w - 1; k++) {
-      const q = base + j * w + k, r = q + 1, t = q + w, u = t + 1;
-      if (sign > 0) chunk.ix.push(q, r, t, r, u, t); else chunk.ix.push(q, t, r, r, t, u);
-    }
+      return k;
+    });
   }
-  const geometries = chunks.filter(c => c.ix.length).map(c => {
-    const g = new T.BufferGeometry();
-    g.setAttribute("position", new T.Float32BufferAttribute(c.p, 3));
-    g.setAttribute("normal", new T.Float32BufferAttribute(c.n, 3));
-    g.setAttribute("color", new T.Float32BufferAttribute(c.c, 3));
-    g.setIndex(c.ix);
-    g.computeBoundingSphere();
-    return g;
-  });
+  const e = {}, f = {};
+  /** The strip along each side of the road, every `pace` metres. */
+  function ribbon(pieces, across, pace) {
+    for (const sign of [-1, 1]) for (let d = from; d < from + (count - 1) * STEP; d += pace) {
+      track.sample(d + pace / 2, 0, e);
+      const k = pieces[clamp(Math.floor((e.z - north) / (CELL * ROWS)), 0, bands - 1)], base = k.count, w = across.length;
+      for (let j = 0; j <= 1; j++) {
+        const at = d + j * pace;
+        track.sample(at, 0, e);
+        for (let i = 0; i < w; i++) {
+          const o = across[i] * sign, x = e.x + e.cos * o, z = e.z + e.sin * o, height = q => profile(q, e.y, at, e.x + e.cos * q, e.z + e.sin * q);
+          let y = across[i] < NEAR - 2 ? height(o) : ground(x, z, f).h;
+          if (i === w - 1) y -= 1.9;
+          const rise = height(o + 0.5) - height(o - 0.5), nl = Math.hypot(rise, 1);
+          k.vert(x, y, z, (-rise * e.cos) / nl, 1 / nl, (-rise * e.sin) / nl, 0, 0, [...colour(x, y, z, 1 / nl, across[i])]);
+        }
+      }
+      for (let i = 0; i < w - 1; i++) { const q = base + i, r = q + 1, t = q + w, u = t + 1; if (sign > 0) { k.tri(q, r, t); k.tri(r, u, t); } else { k.tri(q, t, r); k.tri(r, t, u); } }
+    }
+    return pieces;
+  }
+  const near = join(ribbon(surface(0), [HALF + 0.35, 5.5, 6.15, 7.1, 8.6, 10.6, NEAR, NEAR + 1.6], 2)), far = join(ribbon(surface(FAR), [HALF + 0.35, 6.15, 8.6, NEAR, NEAR + 1.6], 8));
+  /** The band of pieces that holds a place on the map. The first band is the furthest down the road. */
+  const band = z => clamp(Math.floor((z - north) / (CELL * ROWS)), 0, bands - 1);
 
   // Sea bed heights for the water shader.
   const size = Math.max(east - west, south - north), N = 384, bed = new Uint16Array(N * N);
   const read = (x, z) => {
-    const u = clamp((x - west) / CELL, 0, cols - 0.001), v = clamp((z - north) / CELL, 0, rows - 0.001), i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, k = j * (cols + 1) + i;
+    const u = clamp((x - west) / CELL, 0, cols - 0.001), v = clamp((z - north) / CELL, 0, rows - 0.001), i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, k = j * wide + i;
     return (heights[k] * (1 - a) + heights[k + 1] * a) * (1 - b) + (heights[k + cols + 1] * (1 - a) + heights[k + cols + 2] * a) * b;
   };
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
@@ -156,5 +187,5 @@ export function createLand(track, mood) {
   const depths = new T.DataTexture(bed, N, N, T.RedFormat, T.HalfFloatType);
   depths.minFilter = depths.magFilter = T.LinearFilter;
   depths.needsUpdate = true;
-  return { geometries, ground, profile, wall, noise, read, colour, depths: { texture: depths, x: west, z: north, size }, bounds: { west, east, north, south }, dispose() { depths.dispose(); geometries.forEach(g => g.dispose()); } };
+  return { near, far, band, ground, profile, wall, noise, read, colour, depths: { texture: depths, x: west, z: north, size }, bounds: { west, east, north, south }, dispose() { depths.dispose(); near.geometry.dispose(); far.geometry.dispose(); } };
 }

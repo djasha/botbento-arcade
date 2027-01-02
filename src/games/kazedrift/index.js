@@ -3,7 +3,7 @@ import { createSplitScreen } from "../../split-screen.js";
 import { softwareRenderer } from "../../display.js";
 import { createAudio } from "./audio.js";
 import { rampHeight, vanAt } from "./course.js";
-import { createDrift, createSpray, createWind, DROP, DUST, MIST, SPARK } from "./effects.js";
+import { createDrift, createRush, createSpray, createWind, DROP, DUST, MIST, PAPER, SPARK, STAR } from "./effects.js";
 import { createHud } from "./hud.js";
 import { createCloset, LOOK_TICKS, preset, spell } from "./look.js";
 import { meta } from "./meta.js";
@@ -35,7 +35,7 @@ export function createGame({ scene, camera, renderer, stage, setDraw = stage?.se
   const split = options.coopMode === "local2p" || options.mode === "botvbot", online = options.coopMode === "online2p";
   const high = quality === "high", software = renderer ? softwareRenderer(renderer) : true, canvas = renderer?.domElement;
   const largest = renderer?.capabilities?.maxTextureSize ?? 4096;
-  const world = createWorld({ renderer, scene, track, shadows: high, samples: high ? 4 : 0, dense: high ? 1 : software ? 0.3 : 0.55, reach: high ? 640 : 420, skyWidth: Math.min(largest, high ? 6144 : software ? 2048 : 3072) });
+  const world = createWorld({ renderer, scene, track, shadows: high, samples: high ? 4 : 0, dense: high ? 1 : software ? 0.3 : 0.55, reach: high ? 640 : 420, skyWidth: Math.min(largest, high ? 6144 : software ? 2048 : 3072), views: split ? 2 : 1 });
   const { shared, road, mood } = world;
 
   // ---- Who wears what -----------------------------------------------------
@@ -46,8 +46,8 @@ export function createGame({ scene, camera, renderer, stage, setDraw = stage?.se
   const spelled = [null, null];
   const dress = (slot, look) => { wear[slot] = look; rigs[slot].dress(look); };
 
-  const spray = createSpray(shared, mood, high ? 460 : 220), drift = createDrift(shared, mood, high ? 170 : 80), wind = createWind(shared, mood);
-  scene.add(spray.mesh, drift.mesh, wind.mesh);
+  const spray = createSpray(shared, mood, high ? 620 : 280), drift = createDrift(shared, mood, high ? 170 : 80), wind = createWind(shared, mood), rush = createRush(shared, mood);
+  scene.add(spray.mesh, drift.mesh, wind.mesh, rush.mesh);
   const accents = riders.map(c => meta.coop.characters.find(p => p.id === c.character).accent);
   if (accents[0] === accents[1]) accents[1] = "#ffd23e";
   const hud = createHud({ canvas, race, options, accents });
@@ -99,7 +99,7 @@ export function createGame({ scene, camera, renderer, stage, setDraw = stage?.se
   // ---- Views --------------------------------------------------------------
   const views = [camera, camera.clone()], keep = { fov: camera.fov, near: camera.near, far: camera.far };
   for (const v of views) { v.near = 0.12; v.far = 2600; v.layers.enable(1); }
-  const lens = views.map(() => ({ x: 0, roll: 0, fov: 56, up: 1.7, back: 4, ready: false, turn: 0 }));
+  const lens = views.map(() => ({ x: 0, roll: 0, fov: 56, up: 1.7, back: 4, rush: 0, ready: false, turn: 0 }));
   const size = new T.Vector2();
   let draw = null, studio = null, seat = null, orbit = TURN, turning = 0, orbitGo = true, mode = "ready", time = 0, ran = 0, loop = 0;
   const state = riders.map(() => ({ d: 0, x: 0, v: 0, air: 0, lean: 0, slide: 0, y: 0, px: 0, pz: 0, yaw: 0, cos: 1, sin: 0, grade: 0, water: 0 })), last = state.map(s => ({ ...s }));
@@ -107,8 +107,11 @@ export function createGame({ scene, camera, renderer, stage, setDraw = stage?.se
   const near = [0, 0, 0], shown = split ? [0, 1] : [race.focus], press = [0, 0, 0];
 
   function pass(slot, view) {
-    const own = state[slot];
-    world.light(own.d);
+    const own = state[slot], wide = mode !== "play" || seat != null || riders[slot].finishAt > 0;
+    // A lens that faces up the hill needs the road behind the rider instead.
+    view.getWorldDirection(look);
+    const back = wide && look.x * own.sin - look.z * own.cos < -0.12;
+    world.light(own.d, back);
     drift.uniforms.uGround.value = own.y;
     const w = wind.uniforms, pace = riders[slot].finishAt ? 0 : own.v / 29;
     w.uSpeed.value = mode === "play" && !reducedMotion ? pace : 0;
@@ -118,33 +121,43 @@ export function createGame({ scene, camera, renderer, stage, setDraw = stage?.se
     w.uAcross.value.set(Math.cos(own.yaw), 0, Math.sin(own.yaw));
     w.uRun.value = own.d;
     wind.mesh.visible = w.uSpeed.value > 0.44 || w.uBoost.value > 0;
+    rush.uniforms.uLevel.value = lens[slot].rush;
+    rush.uniforms.uBoost.value = w.uBoost.value;
+    rush.mesh.visible = !reducedMotion && mode === "play" && seat == null && lens[slot].rush > 0.03;
     // Someone between the lens and the rider would fill the picture.
     for (let i = 0; i < rigs.length; i++) {
       const gap = own.d - state[i].d;
       const close = riders[slot].finishAt > 0 ? Math.hypot(view.position.x - state[i].px, view.position.z - state[i].pz) < 2.4 : gap > 0.9 && gap < 6.5 && Math.abs(state[i].x - own.x) < 1.15;
       const seen = i === slot || seat == null && !(mode === "play" && close);
       rigs[i].group.visible = seen;
+      rigs[i].detail(false);
       if (i < 3) road.blobs[i].w = seen ? press[i] : 0;
     }
     if (!renderer || !canvas) return;
     renderer.getDrawingBufferSize(size);
     const k = software ? 0.45 : 0.5;
     road.size(Math.min(size.x, size.y * view.aspect) * k, Math.min(size.y, size.x / view.aspect) * k);
-    const wide = mode !== "play" || seat != null || riders[slot].finishAt > 0;
-    world.cull(own.d, true, wide);
+    const index = split && views[1] === view ? 1 : 0;
+    world.cull(own.d, true, wide, index, back);
     road.mirror(renderer, scene, view, own.d);
-    world.cull(own.d, false, wide);
+    world.cull(own.d, false, wide, index, back);
+    for (let i = 0; i < rigs.length; i++) rigs[i].detail(i === slot || Math.hypot(view.position.x - state[i].px, view.position.z - state[i].pz) < (split ? 7 : 9));
   }
   if (setDraw && renderer) {
     draw = createSplitScreen({ renderer, scene, camera1: views[0], camera2: views[1], dividerColor: "#131a36", dividerPx: 4, onBeforePass: pass });
     draw.setSplit(split, race.focus);
     setDraw(draw);
     renderer.compile?.(scene, camera);
+    // The mirror needs its own build of each shader. Make them now, not when the first lantern shows up mid-race.
+    const was = renderer.getRenderTarget();
+    renderer.setRenderTarget(road.target);
+    scene.traverse(o => { if (o.isMesh && o !== road.mesh && o.layers.test(road.under.layers)) renderer.compile?.(o, camera, scene); });
+    renderer.setRenderTarget(was);
   }
 
   function chase(view, slot, dt, snap) {
     const s = state[slot], c = riders[slot], l = lens[slot], tall = clamp((1.3 - view.aspect) * 1.1, 0, 1);
-    if (mode === "ready") { portrait(view, s, tall); l.ready = false; return; }
+    if (mode === "ready") { portrait(view, s, tall); l.ready = false; l.rush = 0; return; }
     const pace = clamp((s.v - 7) / 22.2, 0, 1), gust = clamp(c.wind * 2, 0, 1), k = snap || !l.ready ? 1 : 1 - Math.exp(-dt * 9), slow = snap || !l.ready ? 1 : 1 - Math.exp(-dt * 4.2);
     l.ready = true;
     const slide = s.slide * c.side;
@@ -155,6 +168,9 @@ export function createGame({ scene, camera, renderer, stage, setDraw = stage?.se
     l.roll = mix(l.roll, reducedMotion ? 0 : -s.lean * 0.035 - at2(s) * s.v * 0.085 - slide * 0.03, slow);
     track.sample(s.d - l.back, l.x, at);
     track.sample(s.d + 7.5 + s.v * 0.12, mix(l.x, 0, 0.35 - tall * 0.15), far);
+    // Speed lines come in above 95 km/h, in a tuck or with the Tailwind behind you.
+    const kph = s.v * 3.6, fast = reducedMotion || c.finishAt || kph <= 95 || !(c.tuck || c.wind > 0) ? 0 : clamp(0.42 + (kph - 95) / 26 + gust * 0.45, 0, 1);
+    l.rush = mix(l.rush, fast, snap ? 1 : 1 - Math.exp(-dt * (fast > l.rush ? 7 : 5)));
     const shake = reducedMotion ? 0 : (s.slide * 0.012 + gust * 0.01 + Math.max(0, 1 - (race.tick - c.hitAt) / 18) * 0.06) * Math.sin(time * 61);
     view.position.set(at.x, Math.max(at.y, s.y - 0.5) + l.up + s.air * 0.42 + shake, at.z);
     look.set(far.x, mix(far.y, s.y, 0.35) + 0.86 + s.air * 0.4, far.z);
@@ -203,11 +219,11 @@ export function createGame({ scene, camera, renderer, stage, setDraw = stage?.se
   }
 
   // ---- Skaters ------------------------------------------------------------
-  const settle = { rate: 13, roll: 0, steer: 0, boardYaw: 0, boardPitch: 0, boardRoll: 0, rise: 0, gust: 0.3, twist: 0, drag: new T.Vector3(0, 0, 1) };
+  const settle = { rate: 13, roll: 0, steer: 0, boardYaw: 0, boardPitch: 0, boardRoll: 0, rise: 0, gust: 0.3, lift: 0, twist: 0, drag: new T.Vector3(0, 0, 1) };
   function pose(slot, dt, now) {
     const c = riders[slot], s = state[slot], rig = rigs[slot], t = now - LIGHTS, trying = seat === slot;
     const slide = trying ? 0 : s.slide * c.side, lean = trying ? 0 : s.lean;
-    let yaw = -slide * 1.02, twist = -yaw, roll = -lean * 0.2 * (1 - s.slide), pitch = -Math.atan(s.grade), boardPitch = 0;
+    let yaw = -slide * 1.02, twist = -yaw, roll = -lean * 0.2 * (1 - s.slide), pitch = -Math.atan(s.grade), boardPitch = 0, rise = 0;
     settle.rate = 13;
     if (trying || mode === "ready" || t < 0) {
       // Waiting with the board across the slope, then a kick round to face the run.
@@ -231,8 +247,13 @@ export function createGame({ scene, camera, renderer, stage, setDraw = stage?.se
       if (c.air > 0) {
         rig.mix("air", Math.min(1, c.airTicks / 5));
         const age = now - c.trickAt;
-        if (c.trick === "grab") rig.mix("grab", ease(0, 6, age) * ease(GRAB_TICKS + 4, GRAB_TICKS - 6, age));
-        else if (c.trick === "spin") { const f = clamp(age / SPIN_TICKS, 0, 1); rig.mix("spin", ease(0, 5, age)); yaw = -c.trickSide * Math.PI * 2 * (f * f * (3 - 2 * f)); twist = 0; }
+        if (c.trick === "grab") {
+          // Kick the tail out and show the deck. The trunk stays facing down the road.
+          const hold = ease(0, 6, age) * ease(GRAB_TICKS + 4, GRAB_TICKS - 6, age), way = c.trickSide || 1;
+          rig.mix("grab", hold);
+          if (!reducedMotion) { yaw = -0.62 * way * hold; twist = -yaw; roll += 0.3 * way * hold; }
+        }
+        else if (c.trick === "spin") { const f = clamp(age / SPIN_TICKS, 0, 1); rig.mix("spin", ease(0, 5, age)); yaw = -c.trickSide * Math.PI * 2 * (f * f * (3 - 2 * f)); twist = 0; if (!reducedMotion) roll += 0.2 * c.trickSide * Math.sin(f * Math.PI); }
         boardPitch = clamp(c.vy * 0.055, -0.3, 0.42) + (c.airTicks < 9 && !c.ramp ? 0.24 * Math.sin((c.airTicks / 9) * Math.PI) : 0);
         pitch *= 0.5;
         settle.rate = 20;
@@ -242,17 +263,26 @@ export function createGame({ scene, camera, renderer, stage, setDraw = stage?.se
       }
       const hurt = now - c.hitAt;
       if (hurt >= 0 && hurt < 46) { rig.mix("tumble", ease(46, 12, hurt)); if (!reducedMotion) { roll += Math.sin(hurt * 0.5) * 0.2 * (1 - hurt / 46); yaw += Math.sin(hurt * 0.36) * 0.25 * (1 - hurt / 46); } }
-      if (c.finishAt) rig.mix("cheer", ease(6, 34, now - c.finishAt));
+      if (c.finishAt) {
+        // A raised fist, then both arms in a wide V, and back again in time with the crowd.
+        const since = now - c.finishAt, w = ease(6, 34, since), beat = reducedMotion ? 0.999 : 0.5 - 0.5 * Math.cos(Math.max(0, since - 32) / 60 * 2.9);
+        rig.mix("cheer", w);
+        rig.mix("victory", w * ease(0.25, 0.75, beat));
+        if (!reducedMotion && since > 34) { rise = Math.abs(Math.sin(since / 60 * 4.2)) * 0.035; twist += Math.sin(since / 60 * 2.1) * 0.08; }
+        settle.rate = 9;
+      }
     }
     const g = rig.group, lift = trying ? 0 : s.air;
-    g.position.set(s.px, s.y + lift, s.pz);
+    g.position.set(s.px, s.y + lift + rise, s.pz);
     g.rotation.set(pitch, -s.yaw + yaw, roll, "YXZ");
     settle.roll = mode === "play" || mode === "ready" ? (Math.max(0, s.d - (s.rolled ?? s.d)) / 0.05) * (1 - s.slide * 0.7) : 0;
     s.rolled = s.d;
     settle.steer = lean;
     settle.boardPitch = boardPitch;
     settle.boardRoll = lean * 0.1 * (1 - s.slide);
-    settle.gust = trying ? 0.22 : 0.2 + clamp(s.v / 29, 0, 1) * 0.95;
+    // Hair and strings stream with speed, more with the Tailwind, and lift off on the way down.
+    settle.gust = trying ? 0.22 : 0.2 + clamp(s.v / 29, 0, 1) * 0.95 + clamp(c.wind * 2, 0, 1) * 0.4 + (c.air > 0 ? 0.15 : 0);
+    settle.lift = !trying && c.air > 0 ? clamp(0.25 - c.vy * 0.09, 0, 0.8) : 0;
     settle.twist = twist;
     settle.drag.set(Math.sin(yaw) * 0.9, 0, Math.cos(yaw));
     rig.settle(s.ready ? dt : 0, settle);
@@ -270,7 +300,10 @@ export function createGame({ scene, camera, renderer, stage, setDraw = stage?.se
         if (c.air > 0 || s.v < 3) continue;
         const fx = Math.sin(s.yaw), fz = -Math.cos(s.yaw), rx = -fz, rz = fx, wet = s.water, v = s.v, out = -c.side;
         if (s.slide > 0.35) {
-          const k = s.slide * Math.min(1, v / 18);
+          const k = s.slide * Math.min(1, v / 18), heat = clamp((c.charge - 0.35) / 0.5, 0, 1);
+          // A charged slide throws gold off the back wheels, over water as well. At full charge it bursts.
+          if (r() < heat) for (let i = 0; i < (heat >= 1 ? 3 : 1); i++) spray.add(SPARK, s.px + fx * (r() - 0.5) * 0.7, s.y + 0.06, s.pz + fz * (r() - 0.5) * 0.7, rx * out * (1.4 + r() * 4) + fx * v * (0.25 + r() * 0.45), 1.2 + r() * 3.2 * heat, rz * out * (1.4 + r() * 4) + fz * v * (0.25 + r() * 0.45), 0.013 + r() * 0.011, 0.3 + r() * 0.3, s.y + 0.01);
+          if (heat >= 1 && r() < 0.55) spray.add(STAR, s.px + rx * out * (0.2 + r() * 0.5), s.y + 0.1 + r() * 0.3, s.pz + rz * out * (0.2 + r() * 0.5), rx * out * r() * 2.4 + fx * v * 0.55, 0.8 + r() * 1.6, rz * out * r() * 2.4 + fz * v * 0.55, 0.08 + r() * 0.1, 0.26 + r() * 0.2, s.y);
           if (wet > 0.05) {
             // A fan of water thrown off the outside of the slide.
             for (let i = 0; i < (high ? 3 : 2); i++) { const a = r(), throwOut = (1.5 + r() * 3.4) * k, u = (r() - 0.5) * 0.7; spray.add(MIST, s.px + rx * (out * 0.25) + fx * u, s.y + 0.04, s.pz + rz * (out * 0.25) + fz * u, rx * out * throwOut + fx * v * (0.5 + a * 0.35), 0.8 + r() * 1.7 * k, rz * out * throwOut + fz * v * (0.5 + a * 0.35), 0.1 + r() * 0.12, 0.28 + r() * 0.24, s.y); }
@@ -287,19 +320,29 @@ export function createGame({ scene, camera, renderer, stage, setDraw = stage?.se
             spray.add(sheet ? MIST : DROP, s.px + rx * q * 0.14 - fx * 0.3, s.y + 0.03, s.pz + rz * q * 0.14 - fz * 0.3, rx * o + fx * v * 0.3, 0.6 + r() * 1.3, rz * o + fz * v * 0.3, sheet ? 0.06 + r() * 0.06 : 0.011 + r() * 0.012, 0.24 + r() * 0.2, s.y);
           }
         }
+        // Letting go of a good one cracks a ring of sparks open behind the board.
+        if (!c.sliding && s.wind <= 0 && c.wind > 0.6) for (let i = 0; i < 22; i++) { const a = (i / 22) * 6.283, q = 2.2 + r() * 2.4; spray.add(i % 3 ? SPARK : STAR, s.px, s.y + 0.1, s.pz, rx * Math.cos(a) * q + fx * v * 0.72, 1.1 + Math.sin(a) * 1.2 + r() * 1.6, rz * Math.cos(a) * q + fz * v * 0.72, i % 3 ? 0.015 : 0.13 + r() * 0.08, 0.34 + r() * 0.22, s.y + 0.01); }
+        s.wind = c.wind;
         s.trail = (s.trail ?? 0) + v / 60;
         if (wet > 0.05 && s.trail > 0.62) { s.trail = 0; road.drop(s.px - fx * 0.3, s.pz - fz * 0.3, 0.3 + s.slide * 0.45 + Math.abs(s.lean) * 0.12); }
         if (c.landAt === race.tick) for (let i = 0; i < 12; i++) { const a = (i / 12) * 6.283; spray.add(wet > 0.05 ? (i % 2 ? DROP : MIST) : DUST, s.px, s.y + 0.04, s.pz, Math.cos(a) * 2.1 + fx * v * 0.5, wet > 0.05 ? 1.6 + r() : 0.35, Math.sin(a) * 2.1 + fz * v * 0.5, wet > 0.05 && i % 2 ? 0.024 : 0.13, 0.4, s.y); }
       }
+      // Paper over the finish line, and a few warm sparks from the lanterns above it.
+      for (let i = 0; i < shown.length; i++) {
+        const slot = shown[i], c = riders[slot], since = race.tick - c.finishAt, s = state[slot], r = spray.rnd;
+        if (!c.finishAt || since > 210 || r() > (reducedMotion ? 0.12 : 0.6)) continue;
+        const o = (r() - 0.5) * 7, l = 0.5 + r() * 7;
+        spray.add(r() < 0.12 ? STAR : PAPER, s.px + s.cos * o + s.sin * -l, s.y + 2.6 + r() * 1.6, s.pz + s.sin * o + s.cos * l, (r() - 0.5) * 1.6, 0.6 + r() * 1.2, (r() - 0.5) * 1.6, 0.05 + r() * 0.035, 2.2 + r() * 1.2, s.y);
+      }
       // Oncoming traffic pushes mist out of the puddles too.
       const t = race.tick - LIGHTS;
-      for (const van of track.vans) {
-        const d = vanAt(van, t), r = spray.rnd;
+      for (let i = 0; i < track.vans.length; i++) {
+        const van = track.vans[i], d = vanAt(van, t), r = spray.rnd;
         let close = false;
-        for (const slot of shown) if (d - state[slot].d < 46 && d - state[slot].d > -7) close = true;
+        for (let j = 0; j < shown.length; j++) { const gap = d - state[shown[j]].d; if (gap < 46 && gap > -7) close = true; }
         if (!close || road.depth(d, van.x) <= 0) continue;
         track.sample(d, van.x, at);
-        for (let q = -1; q < 2; q += 2) if (r() < 0.75) spray.add(r() < 0.66 ? MIST : DROP, at.x + at.cos * q * 0.7 - at.sin * 1.1, at.y + 0.06, at.z + at.sin * q * 0.7 + at.cos * 1.1, at.cos * q * (1.5 + r() * 2.4) - at.sin * van.speed * 0.4, 0.8 + r() * 1.9, at.sin * q * (1.5 + r() * 2.4) + at.cos * van.speed * 0.4, r() < 0.4 ? 0.03 : 0.17 + r() * 0.16, 0.38 + r() * 0.26, at.y);
+        for (let q = -1; q < 2; q += 2) if (r() < 0.75) { const sheet = r() < 0.66; spray.add(sheet ? MIST : DROP, at.x + at.cos * q * 0.7 - at.sin * 1.1, at.y + 0.06, at.z + at.sin * q * 0.7 + at.cos * 1.1, at.cos * q * (1.5 + r() * 2.4) - at.sin * van.speed * 0.4, 0.8 + r() * 1.9, at.sin * q * (1.5 + r() * 2.4) + at.cos * van.speed * 0.4, sheet ? 0.13 + r() * 0.18 : 0.014 + r() * 0.022, 0.38 + r() * 0.26, at.y); }
       }
     }
     spray.step(dt);
@@ -325,10 +368,11 @@ export function createGame({ scene, camera, renderer, stage, setDraw = stage?.se
     near.fill(-1);
     for (let i = 0, n = 0; i < track.vans.length && n < 3; i++) { const d = vanAt(track.vans[i], t); if (d > own - 8 && d < own + 75) near[n++] = i; }
     for (let j = 0; j < 3; j++) {
-      if (near[j] < 0) { b[3 + j].w = 0; continue; }
+      if (near[j] < 0) { b[3 + j].w = 0; road.beams[j].set(0, 0, 0, 0); continue; }
       const van = track.vans[near[j]];
       track.sample(vanAt(van, t), van.x, at);
       b[3 + j].set(at.x, at.z, 1.75, 0.95);
+      road.beams[j].set(at.x - at.sin * 1.7, at.z + at.cos * 1.7, -at.sin, at.cos);
     }
   }
 
@@ -343,11 +387,11 @@ export function createGame({ scene, camera, renderer, stage, setDraw = stage?.se
     for (let i = 0; i < riders.length; i++) { const c = riders[i]; if (c.look && !local.includes(i) && c.look !== wear[i]) dress(i, c.look); }
     for (let i = 0; i < riders.length; i++) pose(i, dt, now);
     let from = Infinity, to = -Infinity;
-    for (const slot of shown) { from = Math.min(from, state[slot].d); to = Math.max(to, state[slot].d); }
+    for (let i = 0; i < shown.length; i++) { const d = state[shown[i]].d; from = Math.min(from, d); to = Math.max(to, d); }
     world.update(time, now - LIGHTS, from, to, race.knocked);
     shade(race.focus, now);
     if (phase === "play") splash(dt); else if (phase === "ready") { spray.step(dt); road.step(dt); }
-    for (const slot of shown) if (seat == null) chase(views[slot], slot, dt, changed || dt <= 0);
+    if (seat == null) for (let i = 0; i < shown.length; i++) chase(views[shown[i]], shown[i], dt, changed || dt <= 0);
     if (seat != null) dressing(views[split ? 0 : race.focus], state[seat], dt);
     if (!draw) pass(race.focus, views[race.focus]);
     if (phase === "play") hud?.frame(state);
@@ -388,7 +432,7 @@ export function createGame({ scene, camera, renderer, stage, setDraw = stage?.se
     hud?.reset();
     owed = 0;
     time = mode === "ready" ? time : 0;
-    for (const s of state) { s.ready = false; s.rolled = undefined; s.tuck = 0; s.trail = 0; }
+    for (const s of state) { s.ready = false; s.rolled = undefined; s.tuck = 0; s.trail = 0; s.wind = 0; }
     for (const l of lens) l.ready = false;
     remember();
   }
@@ -404,7 +448,7 @@ export function createGame({ scene, camera, renderer, stage, setDraw = stage?.se
       page?.removeEventListener("blur", letGo);
       studio?.dispose(); hud?.dispose(); audio.dispose();
       for (const rig of rigs) { scene.remove(rig.group); rig.dispose(); }
-      for (const e of [spray, drift, wind]) { scene.remove(e.mesh); e.dispose(); }
+      for (const e of [spray, drift, wind, rush]) { scene.remove(e.mesh); e.dispose(); }
       world.dispose();
       for (const v of views) v.layers.disable(1);
       Object.assign(camera, keep);

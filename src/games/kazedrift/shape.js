@@ -9,11 +9,14 @@ export const raw = hex => {
 const A = new T.Vector3(), B = new T.Vector3(), C = new T.Vector3(), N = new T.Vector3();
 
 export class Clay {
-  constructor() {
+  /** `detail` below 1 builds the same shapes from fewer facets, for what is small, far or only mirrored. */
+  constructor(detail = 1) {
+    this.detail = detail;
     this.p = []; this.n = []; this.c = []; this.uv = []; this.i = []; this.si = []; this.sw = []; this.f = [];
     this.m = new T.Matrix4(); this.stack = []; this.ink = [1, 1, 1]; this.weights = null; this.flap = 0; this.tex = null;
   }
   get count() { return this.p.length / 3; }
+  few(n, least) { return this.detail < 1 ? Math.min(n, Math.max(least, Math.round(n * this.detail))) : n; }
   /** Colour for what follows: "#hex", [r,g,b], or a palette slot number with an optional shade. */
   paint(color, shade = 1) {
     this.ink = typeof color === "number" ? [color, shade, this.noInk ?? 0] : (typeof color === "string" ? raw(color).map(v => Math.min(1, v * shade)) : color.map(v => v * shade));
@@ -89,6 +92,7 @@ export class Clay {
   }
   /** Round or squarish tube through rings of [x, y, z, rx, rz, bend]. */
   loft(rings, { sides = 14, power = 2, caps = true, color, warp, axis = "y" } = {}) {
+    sides = this.few(sides, power > 2.1 ? 8 : 5);
     const rows = rings.map((g, r) => Array.from({ length: sides }, (_, s) => {
       const a = (s / sides) * Math.PI * 2, c = Math.cos(a), q = Math.sin(a);
       const e = 2 / (g.power ?? power);
@@ -102,7 +106,8 @@ export class Clay {
   /** A tube along points, kept from twisting. `radius` is a number or a function of 0…1 giving [across, thick]. */
   tube(points, radius, { sides = 8, caps = true, color, up = [0, 1, 0], steps } = {}) {
     const curve = new T.CatmullRomCurve3(points.map(p => new T.Vector3(...p)), false, "centripetal");
-    const count = steps ?? Math.max(2, points.length * 3), rows = [];
+    const count = this.few(steps ?? Math.max(2, points.length * 3), Math.min(points.length - 1, 3)), rows = [];
+    sides = this.few(sides, 3);
     const side = new T.Vector3(), top = new T.Vector3(...up), t = new T.Vector3(), q = new T.Vector3();
     for (let r = 0; r <= count; r++) {
       const k = r / count;
@@ -118,10 +123,12 @@ export class Clay {
     }
     return this.sheet(rows, { wrap: true, caps, color });
   }
-  ball(x, y, z, rx, ry = rx, rz = rx, { sides = 16, rows = 10, color, warp } = {}) {
+  /** `part` below 1 leaves out the bottom, for domes. */
+  ball(x, y, z, rx, ry = rx, rz = rx, { sides = 16, rows = 10, part = 1, color, warp } = {}) {
     const grid = [];
+    sides = this.few(sides, 5); rows = this.few(rows, 3);
     for (let r = 0; r <= rows; r++) {
-      const a = (r / rows) * Math.PI, s = Math.sin(a), h = Math.cos(a);
+      const a = (r / rows) * Math.PI * part, s = Math.sin(a), h = Math.cos(a);
       grid.push(Array.from({ length: sides }, (_, k) => {
         const b = (k / sides) * Math.PI * 2;
         const q = [Math.cos(b) * s, h, Math.sin(b) * s], w = warp ? warp(...q) : 1;
@@ -130,8 +137,19 @@ export class Clay {
     }
     return this.sheet(grid, { wrap: true, flip: true, color });
   }
+  /** A plain box in 12 triangles, for what is too small or too far for its edges to show. */
+  block(x, y, z, w, h, d) {
+    for (let a = 0; a < 3; a++) for (const s of [-1, 1]) {
+      const n = [0, 0, 0], half = [w / 2, h / 2, d / 2], u = (a + 1) % 3, v = (a + 2) % 3, from = this.count;
+      n[a] = s;
+      for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const q = [x, y, z]; q[a] += s * half[a]; q[u] += i * half[u]; q[v] += j * half[v]; this.vert(...q, ...n); }
+      if (s > 0) { this.tri(from, from + 1, from + 2); this.tri(from, from + 2, from + 3); } else { this.tri(from, from + 2, from + 1); this.tri(from, from + 3, from + 2); }
+    }
+    return this;
+  }
   /** A box with soft bevelled edges. */
   box(x, y, z, w, h, d, bevel = 0.02) {
+    if (this.detail < 1) return this.block(x, y, z, w, h, d);
     const b = Math.min(bevel, w / 2.01, h / 2.01, d / 2.01), s = [w / 2, h / 2, d / 2], id = new Map(), at = [x, y, z];
     for (let k = 0; k < 8; k++) for (let a = 0; a < 3; a++) {
       const g = [k & 1 ? 1 : -1, k & 2 ? 1 : -1, k & 4 ? 1 : -1], q = g.map((v, j) => at[j] + v * (s[j] - (j === a ? 0 : b))), n = [0, 0, 0];
@@ -199,4 +217,39 @@ export class Clay {
     g.setIndex(this.count > 65535 ? new T.Uint32BufferAttribute(this.i, 1) : new T.Uint16BufferAttribute(this.i, 1));
     return g;
   }
+}
+
+/** Pieces of one model in order, as one geometry. `starts[i]` is where piece `i` begins in the index. */
+export function join(pieces, options) {
+  const whole = new Clay(), starts = new Int32Array(pieces.length + 1);
+  const add = (to, from) => { for (let i = 0; i < from.length; i++) to.push(from[i]); };
+  pieces.forEach((k, i) => {
+    starts[i] = whole.i.length;
+    if (!k) return;
+    const base = whole.count;
+    for (const list of ["p", "n", "c", "uv", "si", "sw", "f"]) add(whole[list], k[list]);
+    for (let j = 0; j < k.i.length; j++) whole.i.push(k.i[j] + base);
+  });
+  starts[pieces.length] = whole.i.length;
+  return { geometry: whole.geometry(options), starts };
+}
+/** The same vertices under a second name, so each mesh can draw its own stretch of them. */
+export function share(geometry) {
+  const g = new T.BufferGeometry();
+  for (const name in geometry.attributes) g.setAttribute(name, geometry.attributes[name]);
+  g.setIndex(geometry.index);
+  g.boundingSphere = geometry.boundingSphere;
+  g.boundingBox = geometry.boundingBox;
+  return g;
+}
+/** Draw a mesh from one stretch of its index in the picture and from another in the shadow map. */
+export function shadowRange(mesh, range) {
+  let start = 0, count = 0, instances = 0;
+  mesh.onBeforeShadow = (_r, _o, _c, _s, geometry) => {
+    start = geometry.drawRange.start; count = geometry.drawRange.count; instances = mesh.count;
+    geometry.setDrawRange(range.start, range.count);
+    if (range.instances !== undefined) mesh.count = Math.min(instances, range.instances);
+  };
+  mesh.onAfterShadow = (_r, _o, _c, _s, geometry) => { geometry.setDrawRange(start, count); if (range.instances !== undefined) mesh.count = instances; };
+  return range;
 }
