@@ -14,7 +14,7 @@ import { paddock } from "./paddock.js";
 import { miniatureLens } from "./lens.js";
 import { makePodium, posePodium } from "./podium.js";
 import { softwareRenderer } from "../../display.js";
-import { comfort, pictureTier } from "./power.js";
+import { comfort, pictureTier, tire } from "./power.js";
 import { playedWith } from "./toybox.js";
 import { hazeTexture } from "./surfaces.js";
 
@@ -358,6 +358,7 @@ export function createGame({
       const ease = comfort(scale * share),
         area = canvas.clientWidth * canvas.clientHeight || 1,
         shared = split && !race.ended;
+      if (ease === 3) tire();
       lens?.ease(ease);
       room.ease(ease);
       return scale * share * Math.min(globalThis.devicePixelRatio || 1, shared ? 1.8 : 2.25, Math.sqrt((shared ? 4.4e6 : 7e6) / area));

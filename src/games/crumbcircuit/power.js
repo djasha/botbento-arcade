@@ -12,6 +12,23 @@ function saved(value) {
   } catch {}
 }
 
+// A card that had to give up every Ultra saving starts the next race on the
+// standard picture. It may try again when the app is opened anew.
+const TIRED = "crumbcircuit.tired.v1";
+export function tire() {
+  if (getSettings().quality !== "auto") return;
+  try {
+    sessionStorage.setItem(TIRED, "1");
+  } catch {}
+}
+function tired() {
+  try {
+    return sessionStorage.getItem(TIRED) === "1";
+  } catch {
+    return false;
+  }
+}
+
 export function pictureTier(quality, renderer, place = globalThis.location?.protocol) {
   if (quality === "ultra") return 2;
   if (quality !== "high") return 0;
@@ -20,7 +37,7 @@ export function pictureTier(quality, renderer, place = globalThis.location?.prot
   // The desktop app owns its window, so Auto begins at the top there and eases
   // off if the frame rate asks for it. A browser keeps the standard picture.
   const real = renderer?.isWebGLRenderer && !softwareRenderer(renderer);
-  return choice === "auto" && place === "botbento-pages:" && real ? 2 : 1;
+  return choice === "auto" && place === "botbento-pages:" && real && !tired() ? 2 : 1;
 }
 
 // Ultra joins the graphics choices of the shared settings sheet, for this game only.
