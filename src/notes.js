@@ -146,6 +146,7 @@ const own = {
     n("2026-12-25", "Nitro Wash opens", "Six war-cars, a flooded red canyon and a storm behind you. Draft, drift and splash to fill the bottle, then light all four jets."),
   ],
   kazedrift: [
+    n("2027-01-02", "Shiozaki Night festival lanterns, 70% fewer triangles & harbour victory celebration", "Upgraded Shiozaki Night with a glowing moonlit starry sky, overhead strings of red-and-gold Japanese chochin lanterns reflecting down the wet highway, oncoming van headlights and drifting fireflies. Cut per-frame triangles by 70–75% across all three courses (1.2M → 340k–385k single-view, 2.7M → 670k split-screen) with zero visual loss, pre-warmed two mid-race shaders before the start, added Tailwind anime speed lines, fluttering hair and hoodie wind motion, and a harbour finish celebration camera."),
     n("2027-01-02", "Kaze Drift opens", "Skate three wet coast roads from the clouds to the harbour. Powerslide the bends, ollie the cones, dress your skater and race a friend in split-screen or online."),
   ],
 };
