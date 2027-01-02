@@ -10,6 +10,7 @@ export const scenes = {
     ["toast", { cover: 0, "toast-dash": 185, "toast-arch": 325 }, { coopMode: "solo" }],
     ["sofa", { "sofa-sprint": 481 }, { coopMode: "solo", character: "pop" }],
     ["moon", { "moon-lap": 654 }, { coopMode: "solo", character: "bolt" }],
+    ["bath", { "bath-foam": 574, "bath-leap": 894 }, { coopMode: "solo" }],
     ["toast", { "toast-split": 218 }, { character: "zip", partner: "bolt" }],
   ],
   bentokitchen: [

@@ -1,4 +1,4 @@
-// Optional post-build headless Chrome run. The same three solo starts at
+// Optional post-build headless Chrome run. The same four solo starts at
 // desktop density, with no external traffic or account. Timing is diagnostic:
 // no program should link or resolve for the first time once racing starts.
 // --finish checks through the podium.
@@ -25,7 +25,7 @@ const browser = await chromium.launch({
 });
 const errors = [];
 try {
-  for (const track of ["toast", "sofa", "moon"]) {
+  for (const track of ["toast", "sofa", "moon", "bath"]) {
     const page = await browser.newPage({
       viewport: { width: 1512, height: 900 },
       deviceScaleFactor: 2,

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRace, LIGHTS, ROLL_TICKS, SNAP_TICKS } from "./sim.js";
-import { course, rollerAt, KNOCK_UP, rollerHeight } from "./circuit.js";
+import { course, COURSES, rollerAt, KNOCK_UP, rollerHeight } from "./circuit.js";
 import { createDriver, drive, DRIFT_READY } from "./handling.js";
 import { stars, roomGoals } from "./challenges.js";
 
@@ -134,7 +134,7 @@ test("a knocked ball clears the crossing for the following driver and drops on t
   assert.equal(race.knocks.size, 0);
 });
 
-for (const stageId of ["toast", "sofa", "moon"]) {
+for (const stageId of Object.keys(COURSES)) {
   test(stageId + " has real jump choices, three attainable stars and an advantage for active driving", () => {
     const track = course(stageId);
     for (const ramp of track.items.filter((o) => o.kind === "ramp")) {
@@ -148,6 +148,8 @@ for (const stageId of ["toast", "sofa", "moon"]) {
       perfects: 2,
       passes: 1,
       bestCombo: 4,
+      foamDrifts: 4,
+      launches: 1,
       place: 1,
       finishAt: 0,
     };

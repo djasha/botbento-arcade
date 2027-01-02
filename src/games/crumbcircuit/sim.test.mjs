@@ -76,6 +76,7 @@ for (const [stageId, interval, phase, riskTolerance] of [
   ["toast", 10, 5, 0.99],
   ["sofa", 3, 1, 0.86],
   ["moon", 8, 0, 0.86],
+  ["bath", 4, 0, 0.86],
 ]) {
   test(stageId + " can be won with all three stars on Expert in a verified solo replay", () => {
     const options = { stageId, difficulty: "expert", coopMode: "solo" };

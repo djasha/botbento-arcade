@@ -333,9 +333,11 @@ export function caddy(k) {
   for (let i = 0; i < 9; i++)
     k.box(pale[i % 4], -6.8 + i * 1.7, -0.2, -0.2, 1.6, 0.42, 14.2, 0.14, 0, "satin");
   for (const z of [-5.4, 5]) k.box("#c68950", 0, -0.45, z, 15.4, 0.34, 1.3, 0.12, 0, "satin");
-  for (const s of [-1, 1]) {
-    k.line(CREAM, [[7.5 * s, 0, -4.2], [8.5 * s, 0.34, -2.2], [8.6 * s, 0.36, 1.6], [7.5 * s, 0, 3.8]], 0.2, "felt", 20);
-    for (const z of [-4.2, 3.8]) k.oval(CREAM, 7.3 * s, 0.14, z, 0.34, 0.3, 0.34, 0, "felt", 10);
+  // Rope handles on the two sides away from the road.
+  for (const [side, angle] of [[1, 0], [0, PI / 2]]) {
+    const rope = k.group(side * 7.4, 0, side ? 0 : -7, angle);
+    rope.line(CREAM, [[0, 0, -4], [1, 0.34, -2.1], [1.1, 0.36, 1.7], [0, 0, 4]], 0.2, "felt", 20);
+    for (const z of [-4, 4]) rope.oval(CREAM, -0.1, 0.14, z, 0.34, 0.3, 0.34, 0, "felt", 10);
   }
 }
 

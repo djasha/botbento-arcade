@@ -76,7 +76,7 @@ test("button halos use the whole course for transparent sorting before per-camer
 
 test("shared lighting programs generate identical source for every finish in the group", () => {
   const programs = new Map();
-  for (const id of ["toast", "sofa", "moon"]) {
+  for (const id of ["toast", "sofa", "moon", "bath"]) {
     for (const finish of [
       "chrome",
       "satin",
