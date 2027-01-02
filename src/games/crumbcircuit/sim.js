@@ -236,7 +236,7 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, sound 
       if (roller && c.boost > 0) {
         knocks.set(item.d, tick - LIGHTS);
         c.launches++;
-        skillBonus(c, track.id === "bath" ? "Duck launch" : "Breakthrough", 80);
+        skillBonus(c, track.id === "bath" ? "Duck launched" : "Breakthrough", 80);
         return;
       }
       c.stun = kind === "paw" ? 0.54 : 0.38;
@@ -256,7 +256,7 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, sound 
               : track.id === "sofa"
                 ? "Loose marbles!"
                 : track.id === "bath"
-                  ? "Bath bomb!"
+                  ? "Bath bomb hit!"
                   : "Wet paint!",
       );
     } else if (kind === "pad" && c.air < 0.22) {
@@ -327,7 +327,7 @@ export function createRace({ seed = 721, options = {}, finish = () => {}, sound 
         grant(c, 7);
         const foamy = tick - c.foamAt <= SNAP_TICKS;
         if (foamy) c.foamDrifts++;
-        skillBonus(c, foamy ? "Foam drift" : "Perfect drift", 120);
+        skillBonus(c, foamy ? "Perfect foam drift" : "Perfect drift", 120);
       } else {
         c.prize += 70;
         feedback(c, "boost", "Drift boost");

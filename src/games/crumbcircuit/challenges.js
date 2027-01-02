@@ -42,14 +42,14 @@ const goals = {
   moon: [hoops(3), combo(4), podium(1)],
   bath: [
     {
-      label: "4 foam drifts",
-      tip: "Hold Drift in the foam, release on gold",
+      label: "4 perfect foam drifts",
+      tip: "Hold Drift in foam. Let go as sparks turn gold",
       target: 4,
       current: (c) => c.foamDrifts,
     },
     {
-      label: "Duck launch",
-      tip: "Boost into a crossing duck",
+      label: "Launch a duck",
+      tip: "Boost into the duck as it crosses",
       target: 1,
       current: (c) => c.launches,
     },
@@ -73,11 +73,11 @@ export function tipFor(track, c) {
   if (c.drift > 0) return "Hold Drift until the sparks turn gold";
   if (d < 15 && c.lap === 1) return "Take the left ramp · Tap Drift in the air";
   for (const patch of track.suds)
-    if (patch.d - d > -3 && patch.d - d < 17) return "Hold Drift in the foam · Release on gold";
+    if (patch.d - d > -3 && patch.d - d < 17) return "Hold Drift in foam · Let go on gold";
   const item = track.items[c.next % track.items.length];
   if (item && item.d - d > 0 && item.d - d < 21 && item.kind === "roller")
     return track.id === "bath"
-      ? "Dodge the duck or boost to send it flying"
+      ? "Dodge the duck or boost into it"
       : "Dodge the rolling ball or boost to send it flying";
   if (c.draft && c.charge >= 30 && c.boost <= 0) return "Boost in a slipstream to slingshot ahead";
   if (c.lap === 1 && c.drifts === 0 && d > 29 && d < 84)

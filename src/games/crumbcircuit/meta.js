@@ -6,7 +6,7 @@ export const meta = {
   tools: ["BotBento", "Codex", "T3 Code", "Three.js"],
   tagline: "Big jumps. Tiny drivers. One curious cat.",
   description:
-    "Drive a rocket-powered toy car through a kitchen, a blanket fort and a bedroom planetarium. Thread the gold hoops, launch rolling hazards into the air and beat a friend to the tape.",
+    "Race a rocket-powered toy car through a kitchen, a blanket fort and a bedroom planetarium, then around a full bathtub. Roll through gold hoops, jump past the running tap and boost into a rubber duck to send it flying.",
   assetName: "Zip No. 7",
   assetDescription:
     "A rabbit in a candy-red, open-cockpit racer with a wing, twin thrusters and a fluttering scarf.",
