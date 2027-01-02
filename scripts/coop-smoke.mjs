@@ -1,6 +1,7 @@
 // Optional post-build smoke test. Serve the built pages in memory and bridge
 // Chromium's WebSocket routes to the Worker Match. CHROME_CHANNEL=chrome uses
 // the installed browser's GPU. VK_DRIVER_FILES selects hardware Vulkan.
+// Name one or more games to test only those.
 import assert from "node:assert/strict";
 import { realpathSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -17,7 +18,9 @@ catch {
   ({ chromium } = createRequire(cli)("playwright"));
 }
 const origin = "https://arcade.botbento.com";
-const errors = [], rooms = new Map();
+const errors = [], rooms = new Map(), only = process.argv.slice(2);
+const games = collection.filter(g => coopConfig(g)?.twoOnly && (!only.length || only.includes(g.id)));
+assert.ok(games.length, "No two-player game called " + only.join(", "));
 const vulkan = !!process.env.VK_DRIVER_FILES;
 const channel = vulkan ? "chrome" : process.env.CHROME_CHANNEL;
 const args = channel ? ["--enable-gpu", "--ignore-gpu-blocklist"] : ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
@@ -104,7 +107,7 @@ async function open(id, hash = "") {
   return page;
 }
 try {
-  for (const game of collection.filter(g => coopConfig(g)?.twoOnly)) {
+  for (const game of games) {
     const page = await open(game.id);
     assert.equal(await page.locator(".launch [data-connected=true]").count(), 2);
     await page.click("#local-2p");
@@ -121,8 +124,21 @@ try {
       const world = await page.locator("#world").boundingBox();
       for (const element of ["#rivals", "#hint"]) {
         const box = await page.locator(element).boundingBox();
-        if (box) assert.ok(box.y >= world.y + world.height && box.y + box.height <= height,
-          game.id + " " + element + " must fit below the canvas at " + width);
+        if (!box) continue;
+        if (game.id !== "crumbcircuit") {
+          assert.ok(box.y >= world.y + world.height && box.y + box.height <= height,
+            game.id + " " + element + " must fit below the canvas at " + width);
+          continue;
+        }
+        // This picture fills the screen. Its caption is a strip of tape on
+        // top, which must stay in view and clear of the dials and buttons.
+        assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height,
+          game.id + " " + element + " must stay in view at " + width);
+        for (const other of await page.locator("#stats, .cc-clock, #progress, #pad button, #pad #stick").all()) {
+          const b = await other.boundingBox();
+          if (b) assert.ok(box.x + box.width <= b.x || b.x + b.width <= box.x || box.y + box.height <= b.y || b.y + b.height <= box.y,
+            game.id + " " + element + " must not cover " + await other.evaluate(e => e.id || e.className) + " at " + width);
+        }
       }
     }
     console.log(game.id, "local", await page.locator("#rivals").innerText(), await checkGL(page));
