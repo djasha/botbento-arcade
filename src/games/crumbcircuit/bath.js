@@ -444,24 +444,32 @@ export function bathroom(scene, track, high, still) {
     emissiveIntensity: 0.07,
     name: "Duck vinyl",
   });
-  const bodies = new T.InstancedMesh(duckBody(high), vinyl, ducks.length);
-  const faces = new T.InstancedMesh(
-    duckFace(high),
-    new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.26 }),
-    ducks.length,
-  );
-  bodies.name = "Rubber ducks";
-  faces.name = "Rubber ducks / faces";
-  for (const mesh of [bodies, faces]) {
-    mesh.castShadow = mesh === bodies;
-    mesh.receiveShadow = true;
-    mesh.frustumCulled = false;
-    mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
-    scene.add(mesh);
-  }
+  const glaze = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.26 });
+  // Ducklings are a few dozen pixels tall. They get a lighter mould.
+  const broods = [true, false].map((large) => {
+    const members = ducks.filter((one) => one.scale > 1.8 === large);
+    const fine = high && large;
+    const [bodies, faces] = [
+      [duckBody(fine), vinyl, "Rubber ducks"],
+      [duckFace(fine), glaze, "Rubber ducks / faces"],
+    ].map(([geometry, material, name]) => {
+      const mesh = new T.InstancedMesh(geometry, material, members.length);
+      mesh.name = name;
+      mesh.castShadow = material === vinyl;
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+      mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+      scene.add(mesh);
+      return mesh;
+    });
+    members.forEach((one, i) => {
+      bodies.setColorAt(i, new T.Color(one.color));
+      Object.assign(one, { bodies, faces, i });
+    });
+    return { bodies, faces };
+  });
   const hats = [];
   for (const [i, one] of ducks.entries()) {
-    bodies.setColorAt(i, new T.Color(one.color));
     if (!one.hat) continue;
     const g = new T.Group();
     g.name = "Duck's hat";
@@ -488,10 +496,10 @@ export function bathroom(scene, track, high, still) {
       g.add(pile);
       const rider = new T.Group();
       const body = new T.Mesh(
-        bodies.geometry,
+        broods[1].bodies.geometry,
         new T.MeshStandardMaterial({ vertexColors: true, color: gold, roughness: 0.3 }),
       );
-      rider.add(body, new T.Mesh(faces.geometry, faces.material));
+      rider.add(body, new T.Mesh(broods[1].faces.geometry, glaze));
       body.castShadow = true;
       rider.position.set(0.12, 1.62, 0.12);
       rider.rotation.set(0.06, 0.35, 0.09);
@@ -522,15 +530,16 @@ export function bathroom(scene, track, high, still) {
         );
         o.scale.setScalar(s);
         o.updateMatrix();
-        bodies.setMatrixAt(i, o.matrix);
-        faces.setMatrixAt(i, o.matrix);
+        one.bodies.setMatrixAt(one.i, o.matrix);
+        one.faces.setMatrixAt(one.i, o.matrix);
         if (hats[i]) {
           hats[i].position.copy(o.position);
           hats[i].quaternion.copy(o.quaternion);
           hats[i].scale.copy(o.scale);
         }
       }
-      bodies.instanceMatrix.needsUpdate = faces.instanceMatrix.needsUpdate = true;
+      for (const { bodies, faces } of broods)
+        bodies.instanceMatrix.needsUpdate = faces.instanceMatrix.needsUpdate = true;
       racers.forEach((c, i) => {
         const from = before[i];
         before[i] = c.distance;
