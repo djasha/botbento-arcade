@@ -133,7 +133,21 @@ const insignia = id => `<svg class="insignia" aria-hidden="true" viewBox="0 0 42
 const photo = map => /^(data:image\/|blob:)/.test(map.preview) ? `<img alt="" data-arena="${esc(map.id)}" src="${esc(map.preview)}">` : "";
 const blueprint = id => `<canvas aria-hidden="true" data-blueprint="${esc(id)}"></canvas>`;
 const dimensions = meta => meta.width+"×"+meta.depth+" m";
-const chips = labels => labels.filter(Boolean).map(s=>`<span>${esc(s)}</span>`).join("");
+// A label is its text, or [text, class] for one with a colour of its own.
+const chips = labels => labels.filter(Boolean).map(l=>{
+  const [text,cls]=[l].flat();
+  return `<span${cls?` class="${cls}"`:""}>${esc(text)}</span>`;
+}).join("");
+// One dotted line to read or copy. With room to spare the sheet hides the dots and gives each fact a plate.
+const facts = labels => labels.filter(Boolean).map(l=>{
+  const [text,cls]=[l].flat();
+  return `<b${cls?` class="${cls}"`:""}>${esc(text)}</b>`;
+}).join('<span class="dot"> · </span>');
+const mark = d => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="${d}"/></svg>`;
+const marks = {
+  ride:mark("M4 17H2v-5l3-1 3-5h8l4 5 2 1v5h-2M9 17h6M4 17a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M15 17a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0"),
+  redeploy:mark("M4 11a8.5 8.5 0 1 1 2 7M1 7l3 5 5-3M12.5 17V9m-4 4 4-4 4 4"),
+};
 
 const TIPS = [
   "Slide with Ctrl while sprinting. You can aim, fire and jump out of it.", "Jump at a ledge to pull yourself up. Most cover can be climbed.",
@@ -456,7 +470,7 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
       else state.mode="tdm";
     }
   }
-  function feature(key,name,summary,art) {
+  function feature(key,name,summary,art,kind="") {
     const arena=key==="map", title=arena?"Arena":"Game mode";
     const locked=guest()?'disabled title="The host picks the match"':"";
     const large=arena && state.mode==="resurgence"?maps.filter(m=>mapMeta(m.id)?.resurgence):[];
@@ -468,20 +482,26 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
     const step=dir=>btn((dir<0?"previous:":"cycle:")+key,(dir<0?"‹":"›<strong hidden>"+esc(name)+"</strong>"),
       "step",`${arrow} aria-label="${dir<0?"Previous":"Next"} ${title.toLowerCase()}"`);
     const body=`${art}<span class="feature-text"><span class="kicker">${title} <em>${locked?"Host locked":"Change ›"}</em></span>
-      <strong>${esc(name)}</strong><span class="feature-meta">${esc(summary)}</span></span>`;
-    return `<div class="feature ${arena?"arena":"playlist"}">${step(-1)}${btn("select:"+key,body,"feature-main",`${locked} aria-haspopup="dialog"`)}${step(1)}</div>`;
+      <strong>${esc(name)}</strong><span class="feature-meta">${summary}</span></span>`;
+    return `<div class="feature ${arena?"arena":"playlist"}${kind}">${step(-1)}${btn("select:"+key,body,"feature-main",`${locked} aria-haspopup="dialog"`)}${step(1)}</div>`;
   }
   function mapCard(map) {
     const meta=mapMeta(map.id,state.mode);
-    const summary=meta?[meta.sizeTier,dimensions(meta),meta.maxPlayers+"P",meta.vehicles?"Vehicles":meta.theme].join(" · "):map.blurb;
+    const summary=meta?facts([meta.sizeTier,dimensions(meta),meta.maxPlayers+"P",meta.vehicles&&["Vehicles","tag-ride"],[meta.theme,"biome"]]):esc(map.blurb);
     return feature("map",map.name,summary,(photo(map)||postcard(map.id))+(meta?blueprint(map.id):""));
   }
-  function modeCard(rules,goal) {
+  /** What ends a match of this mode under the rules on screen. */
+  function objective(id) {
+    if (isBattle(id)) return "Last squad wins";
+    const {goal}=matchTerms({target:75,...state.rules},id,onlineModes[id]);
+    return id==="tdm" || id==="ffa"?"First to "+goal+" kills":goal+" points";
+  }
+  function modeCard(rules) {
     const {mode,map}=state, count=rules.botCount==="auto"?onlineModes[mode].size:rules.botCount+1;
-    const players=mode==="tdm" && count===12 && rules.difficulty!=="off"?"6v6 · ":"";
-    const summary=isBattle(mode)?[mode==="br"?"One life":"Squad respawn",mapMeta(map)?.resurgence?"Supply drops":"Last squad wins",count+"P"].join(" · "):
-      ({tdm:players+"First to "+goal+" kills",ffa:"Solo · First to "+goal+" kills",hardpoint:"Moving zone · "+goal+" points",domination:"Three flags · "+goal+" points"})[mode];
-    return feature("mode",modeName(mode),summary,insignia(mode));
+    const battle=isBattle(mode), sixes=count===12 && rules.difficulty!=="off";
+    const format=battle?mode==="br"?"One life":"Squad respawn":({tdm:sixes&&"6v6",ffa:"Solo",hardpoint:"Moving zone",domination:"Three flags"})[mode];
+    const summary=facts([format&&[format,"format"],battle && mapMeta(map)?.resurgence?"Supply drops":objective(mode),battle&&count+"P"]);
+    return feature("mode",modeName(mode),summary,insignia(mode),battle?" battle":"");
   }
   function arenaDetails(map) {
     const m=mapMeta(map.id,state.mode);
@@ -489,32 +509,34 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
     const change=state.mode==="resurgence" && !m.resurgence;
     return `<div class="intel-head"><div><h2>${esc(map.name)}</h2><small>${m.theme}</small></div>${photo(map)||postcard(map.id)}</div>
       <div class="intel-stats">${chips([m.sizeTier,dimensions(m),(change?playerCap(map.id,"tdm"):m.maxPlayers)+"P max"])}</div>
-      <div class="traits">${chips([m.vehicles&&(m.bike?"Cars + Bike + Heli":"Cars + Heli"),m.resurgence&&"Resurgence",m.night&&"Night",m.vertical&&"Vertical"])}</div>
+      <div class="traits">${chips([m.vehicles&&[m.bike?"Cars + Bike + Heli":"Cars + Heli","tag-ride"],m.resurgence&&["Resurgence","tag-back"],m.night&&"Night",m.vertical&&"Vertical"])}</div>
       <p>${change?"Switches to Team Deathmatch":m.note}</p>`;
   }
   function arenaGrid() {
     return `<div class="arena-grid">${maps.map(map=>{
       const m=mapMeta(map.id);
       const switchMode=state.mode==="resurgence" && !m?.resurgence;
-      return btn("pick:"+map.id,`${photo(map)||blueprint(map.id)}<span>${m?.sizeTier??"Custom"}${switchMode?" → TDM":""}</span><strong>${esc(map.name)}</strong>`,
+      const tags=m?`<b>${m.maxPlayers}P</b>${m.vehicles?`<b class="tag-ride">${marks.ride}<span>Vehicles</span></b>`:""}${m.resurgence?`<b class="tag-back">${marks.redeploy}<span>Resurgence</span></b>`:""}`:"";
+      return btn("pick:"+map.id,`${photo(map)||blueprint(map.id)}<span class="tier">${m?.sizeTier??"Custom"}${switchMode?" → TDM":""}</span><strong>${esc(map.name)}</strong><span class="tile-tags">${tags}</span>`,
         "arena-tile"+(switchMode?" switches":""),`aria-pressed="${map.id===state.map}"`);
-    }).join("")}<div class="map-key"><span><b>◆</b> Hardpoint</span><span><b>»</b> Alpha</span><span><b>«</b> Bravo</span></div></div>
-      <div class="intel">${blueprint(state.map)}<div class="intel-copy" aria-live="polite">${arenaDetails(maps.find(m=>m.id===state.map))}</div></div>`;
+    }).join("")}</div>
+      <div class="intel"><div class="plan">${blueprint(state.map)}<div class="map-key"><span><b>◆</b> Hardpoint</span><span><b>»</b> Alpha</span><span><b>«</b> Bravo</span><span class="tag-ride"><b>${marks.ride}</b> Vehicles</span></div></div><div class="intel-copy" aria-live="polite">${arenaDetails(maps.find(m=>m.id===state.map))}</div></div>`;
   }
   function modeGrid() {
     return '<div class="mode-grid">'+Object.keys(playlists).map(id=>{
       const battle=isBattle(id), online=id==="domination", large=mapMeta(state.map)?.resurgence;
       const redirect=id==="resurgence" && !large;
-      const tags=[battle?"Squads":id==="ffa"?"Solo":"Teams",id==="br"?"One life":id==="resurgence"?"Redeploy":"Respawn",
-        playerCap(redirect?"neorebirth":state.map,id)+"P max",redirect?"Neo Rebirth":online?"Online only":large&&(battle?"Supply drops":"Vehicles")];
-      return btn("pick:"+id,`${insignia(id)}<span><strong>${modeName(id)}</strong><span class="pitch">${playlists[id][0]}</span><span class="traits">${chips(tags)}</span></span>`,
-        "mode-tile",`aria-pressed="${state.mode===id}"${online&&!state.online?" disabled":""}`);
+      const format=(battle?"Squads":id==="ffa"?"Solo":"Teams")+" · "+(id==="br"?"One life":id==="resurgence"?"Redeploy":"Respawn");
+      const tags=[[playerCap(redirect?"neorebirth":state.map,id)+"P max","lead"],[objective(id),"lead"],
+        redirect?"Neo Rebirth":online?"Online only":large&&(battle?"Supply drops":"Vehicles")];
+      return btn("pick:"+id,`${insignia(id)}<span><strong>${modeName(id)}</strong><span class="format">${format}</span><span class="pitch">${playlists[id][0]}</span><span class="traits">${chips(tags)}</span></span>`,
+        "mode-tile"+(battle?" battle":""),`aria-pressed="${state.mode===id}"${online&&!state.online?" disabled":""}`);
     }).join("")+"</div>";
   }
   function selectorDialog() {
     const arena=selector==="map", title=arena?"Select arena":"Select game mode";
     return `<div class="rule-shade selector-shade"><section class="panel selector ${selector}-selector" role="dialog" aria-modal="true" aria-label="${title}">
-      <header><h2>${title}</h2><span>${arena?maps.length+" arenas":"6 modes"}</span>${btn("cancel","×","dismiss",'aria-label="Close"')}</header>
+      <header><h2>${title}</h2><span>${arena?maps.length+" arenas":"6 modes"}</span>${arena?"":'<span class="families"><span>Arena tactical</span><span class="battle">Battle royale</span></span>'}${btn("cancel","×","dismiss",'aria-label="Close"')}</header>
       <div class="selection">${arena?arenaGrid():modeGrid()}</div>${legend()}</section></div>`;
   }
   function previewArena(button) {
@@ -545,13 +567,13 @@ export function createLobby(root,{profile,maps,looks,label,on,portable=false}) {
       lent=null; state.rules.difficulty=settings().difficulty=v;
       changed();
     },guest());
-    const squad=friends().length>0, bar=squadShown();
-    return `<section class="home${bar?" squadded":""}"><div class="champion">${framing()}${squad?squadTags():""}</div><div class="brand">${crest()}<div class="stitch"></div>${btn("studio",'<span class="op-meta"><strong>'+esc(looks?.find(l=>l.id===profile.look)?.name??"Vex")+'</strong><small>Active operator</small></span><em class="op-change">Change ›</em>',"studio")}${bar?squadBar():""}</div>
+    const squad=friends().length>0, bar=squadShown(), {primary}=profile.loadout, weapon=WEAPONS[primary];
+    return `<section class="home${bar?" squadded":""}"><div class="champion">${framing()}${squad?squadTags():""}</div><div class="brand">${crest()}<div class="stitch"></div>${btn("studio",'<span class="op-meta"><strong>'+esc(looks?.find(l=>l.id===profile.look)?.name??"Vex")+'</strong><small>Active operator</small></span>'+(weapon?'<span class="op-kit">'+gunIcon(primary)+'<b>'+esc(weapon.name)+'</b></span>':"")+'<em class="op-change">Change ›</em>',"studio")}${bar?squadBar():""}</div>
       <div class="panel setup">${tabs("queue",["local","online"],queue)}
-      ${mapCard(map)}${modeCard(rules,goal)}
+      ${mapCard(map)}${modeCard(rules)}
       ${battle?cycle("squadSize","Squad Size",squads.map((name,i)=>choice(i+1,name)),rules.squadSize,v=>squadSize=v,guest()):""}
       ${bots}
-      ${btn("rules",icon("settings")+summary[0]+'<span class="details"> · '+esc(summary.slice(1).join(" · "))+'</span>',"rules-pill",'aria-label="'+esc(summary.join(" · "))+'" aria-haspopup="dialog"'+(guest()?' disabled title="The host picks the match"':""))}
+      ${btn("rules",icon("settings")+summary[0]+'<span class="details"><span class="dot"> · </span>'+esc(summary.slice(1).join(" · "))+'</span>',"rules-pill",'aria-label="'+esc(summary.join(" · "))+'" aria-haspopup="dialog"'+(guest()?' disabled title="The host picks the match"':""))}
       ${local ? "" : `
         <div class="room"><input aria-label="Your name" data-field="name" placeholder="Your name" maxlength="16" autocomplete="off" value="${esc(profile.name==="Player"?"":profile.name)}">
           <input aria-label="Private room code" data-field="room" placeholder="Room code" maxlength="64" autocomplete="off" value="${esc(state.room)}">${roomDot()}</div>
