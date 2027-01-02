@@ -6,7 +6,7 @@ import { aura } from "./auras.js";
 import { esc, loadReleases, renderChangelogHtml, repoLabel } from "./releases.js";
 import { ago, playtime, readHistory } from "./history.js";
 import { goals, nextMedal, standing, targets, tiers, topScore } from "./medals.js";
-import { allGames, filteredGames, chips, connectTile, day, disc, gameChips, gameOf, homePage, library, modelCard, modelChips, models, playPage, rail, spotlight, thumb, vista, waiting } from "./views.js";
+import { allGames, filteredGames, chips, connectTile, day, disc, gameChips, gameOf, homePage, library, modelCard, modelChips, models, playPage, rail, reel, spotlight, thumb, vista, waiting } from "./views.js";
 import { empty, openShell, publicFeed, row, rows, runRow, service } from "./shell.js";
 
 const SHOWN = 5;
@@ -113,11 +113,12 @@ export async function openHome() {
   const bests = () => Object.fromEntries(library.map(g => [g.id, topScore(storage, g)]));
   function games() {
     const el = $("#game-rail"), list = shownGames();
-    $("#library-title").textContent = gameFilter === "coop" ? "Co-Op & 2P" : "All games";
+    $("#library-title").textContent = gameFilter === "coop" ? "Co-Op & 2P" : gameChips(0).find(([key]) => key === gameFilter)[1].replace(/^All$/, "All games");
     el.innerHTML = list.length ? rail(list, favorites, bests()) : `<div class="empty-filter"><p>No favorites yet. Press the star on a game to keep it here.</p><button type="button" class="button soft">Show all games</button></div>`;
     if (!list.length) el.querySelector("button").onclick = () => filterGames("all");
   }
-  const gameButtons = () => { $("#game-filters").innerHTML = chips(gameChips(filteredGames(playable, "fav", favorites).length, playable.length), gameFilter); };
+  // The chip that is on also says how many games it found.
+  const gameButtons = () => { $("#game-filters").innerHTML = chips(gameChips(filteredGames(playable, "fav", favorites).length, playable.length).map(([key, label, n]) => [key, label, n ?? (key === gameFilter && shownGames().length)]), gameFilter); };
   function filterGames(next) {
     gameFilter = next;
     gameButtons();
@@ -126,7 +127,9 @@ export async function openHome() {
     if (reduced || !document.startViewTransition) return games();
     const name = on => { for (const el of app.querySelectorAll("#game-rail .game")) el.style.viewTransitionName = on ? "tile-" + el.dataset.game : ""; };
     name(true);
-    document.startViewTransition(() => { games(); name(true); }).finished.finally(() => name(false));
+    const move = document.startViewTransition(() => { games(); name(true); });
+    move.ready.catch(() => {}); // the next filter came before this one had settled
+    move.finished.finally(() => name(false));
   }
   $("#game-filters").onclick = e => { const b = e.target.closest("[data-filter]"); if (b) filterGames(b.dataset.filter); };
 
@@ -168,6 +171,10 @@ export async function openHome() {
     };
     next.decode().then(place, place);
     hero();
+    // The covers stay put until the choice leaves them, so a press keeps its focus.
+    const covers = $("#hero-reel"), now = covers.querySelector(`[data-feature="${g.id}"]`);
+    if (!now) covers.innerHTML = reel(g);
+    else for (const b of covers.children) b === now ? b.setAttribute("aria-current", "true") : b.removeAttribute("aria-current");
   }
   function hero() {
     $(".hero-text").innerHTML = spotlight(focus, topScore(storage, focus));
@@ -177,6 +184,7 @@ export async function openHome() {
   const turn = step => select(library[(library.indexOf(focus) + step + library.length) % library.length]);
   $("#previous").onclick = () => turn(-1);
   $("#next").onclick = () => turn(1);
+  $("#hero-reel").onclick = e => { const b = e.target.closest("[data-feature]"); if (b) select(gameOf(b.dataset.feature)); };
   $("#party").onclick = async () => (await import("./arena-panel.js")).inviteBotModal(focus.id === "lantern" ? featured : focus, { account });
   $("#make-remix").onclick = async () => (await import("./gallery.js")).remix(focus, {}, null, account);
 
