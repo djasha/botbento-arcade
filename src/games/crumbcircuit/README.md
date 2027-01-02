@@ -24,6 +24,9 @@ The simulation advances at 60 ticks per second. Course samples, pickup positions
 
 - Edit the course layouts in `circuit.js`, vehicle handling in `handling.js` and race rules in `sim.js`.
 - The cars, kitten, rooms and textures are generated in code. The `toys` modules build the moving models. `room.js`, `props.js`, `surfaces.js` and `road.js` build the world. `motor.js` synthesizes the engine and tire sounds.
+- `fur.js` turns the kitten's skins into a layered coat and `eyes.js` sets her irises behind glass. `botany.js` grows the leaves, and `toybox.js` adds scratches and dust to the cars.
+- `power.js` picks the picture: 0 is Low, 1 is High and 2 is Ultra. In the desktop app, Auto starts at Ultra on a real graphics card and steps down when frames run late. In a browser Ultra is a choice under Graphics.
+- `race-dials.js` paints the speedometer, map, badges and callouts with the alphabet in `lettering.js`. `player-styles.js` dresses the page controls to match.
 - `index.js` draws a chase view for each player, with readouts and a route map from `instruments.js`. The two views share a finish photo built by `podium.js`. `paddock.js` presents the result, `challenges.js` defines the goals and `records.js` saves solo progress.
 
 After building, run `node scripts/crumbcircuit-perf.mjs` with Chrome and Playwright installed. It drives all three starts and reports frame intervals, resolution and progress. Add `--resume` to save and reopen the same course. Add `--finish` to drive all three laps of each course and check the finish photo as well. The check fails if a program links or Three first queries its shader log after the start. The latter can block on GPU work even for a linked program. Compare timings on the same device at the same resolution.
