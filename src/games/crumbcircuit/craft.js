@@ -191,6 +191,7 @@ export function workshop(parent, high, name) {
         }
         mesh.castShadow = !["light", "bulb", "shade"].includes(key) && (high || key !== "leaf");
         mesh.receiveShadow = true;
+        if (key === "shade") mesh.renderOrder = 2;
         parent.add(mesh);
       }
     }

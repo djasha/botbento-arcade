@@ -192,10 +192,12 @@ function thin(wisp) {
 export function groom(cat, { layers = 16, soft = true, step = 3.2, least = 5, density = 0.64, ambient = [[0.5, 0.5, 0.5], [0, 0, 0], [0, 0, 0], [0, 0, 0]] } = {}) {
   const map = strandMap();
   const coat = material(map, ambient, layers, soft, false), wisps = material(map, ambient, layers, soft, true);
-  const skins = [], spot = new T.Vector3();
-  coat.uniforms.density.value = density;
+  // Short hair on the paws, legs and back reads just as well with fewer layers.
+  const short = material(map, ambient, layers, soft, false), coats = [coat, short];
+  const skins = new Map(), spot = new T.Vector3();
+  for (const c of coats) c.uniforms.density.value = density;
   cat.updateMatrixWorld(true);
-  coat.uniforms.scale.value = cat.getWorldScale(spot).x;
+  for (const c of coats) c.uniforms.scale.value = cat.getWorldScale(spot).x;
   cat.traverse((mesh) => {
     if (!mesh.isMesh || !mesh.geometry.attributes.fur) return;
     mesh.material.dispose();
@@ -208,14 +210,14 @@ export function groom(cat, { layers = 16, soft = true, step = 3.2, least = 5, de
     skin.boundingSphere.radius += 0.6;
     skin.instanceCount = layers;
     mesh.geometry = skin;
-    mesh.material = coat;
+    mesh.material = /skull|ear|lid/.test(mesh.name) ? coat : short;
     // The shadow map only needs her outline once.
     let count;
     mesh.onBeforeShadow = () => { count = skin.instanceCount; skin.instanceCount = 1; };
     mesh.onAfterShadow = () => { skin.instanceCount = count; };
-    skins.push(skin);
+    skins.set(skin, mesh.material);
   });
-  const shared = [...new Set(skins)], head = cat.getObjectByName("cat-head");
+  const head = cat.getObjectByName("cat-head");
   const tile = 512 * density, longest = 0.44;
   let most = layers;
   const focus = lookAlive(cat, ambient);
@@ -224,9 +226,10 @@ export function groom(cat, { layers = 16, soft = true, step = 3.2, least = 5, de
     see(view, pixels) {
       const zoom = pixels / (2 * Math.tan((view.fov * Math.PI) / 360)), far = Math.max(2, head.getWorldPosition(spot).distanceTo(view.position) - 4);
       const n = Math.round(Math.min(most, Math.max(least, (longest * zoom) / far / step)));
-      coat.uniforms.texel.value = tile / (zoom * coat.uniforms.scale.value);
       coat.uniforms.layers.value = n;
-      for (const skin of shared) skin.instanceCount = n;
+      short.uniforms.layers.value = layers > 12 ? n : Math.max(3, Math.round(n * 0.7));
+      for (const c of coats) c.uniforms.texel.value = tile / (zoom * c.uniforms.scale.value);
+      for (const [skin, c] of skins) skin.instanceCount = c.uniforms.layers.value;
       focus();
     },
     dispose() { map.dispose(); },

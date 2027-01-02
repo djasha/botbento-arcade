@@ -20,6 +20,7 @@ function backdrop(scene, art, id, high) {
   floor.rotation.x = -PI / 2;
   floor.position.set(40, -0.091, 0);
   floor.receiveShadow = true;
+  floor.renderOrder = 2;
   scene.add(floor);
   const winMap = windowArt(id);
   const windowMat = new T.MeshBasicMaterial({
@@ -49,6 +50,7 @@ function backdrop(scene, art, id, high) {
       );
       windowMesh.rotation.y = a;
       windowMesh.name = "Window to the garden";
+      windowMesh.renderOrder = 3;
       scene.add(windowMesh);
       const frame = k.group(offset, 4.88);
       for (const x of [-33.7, -16.85, 0, 16.85, 33.7])
@@ -327,13 +329,13 @@ export function buildRoom(scene, track, renderer, high, reducedMotion) {
   const art = workshop(scene, high, "The house");
   backdrop(scene, art, id, high);
   const where = arrange(track, art, high);
-  const cat = createCat(high > 1 ? 1 : 0.7);
+  const cat = createCat(high > 1 ? 1 : high ? 0.8 : 0.7);
   cat.name = "Pepper";
   cat.position.set(where.x, -0.063, where.z);
   cat.rotation.y = where.yaw;
   cat.scale.setScalar(1.245);
   scene.add(cat);
-  const coat = light.soft && groom(cat, { layers: high > 1 ? 32 : high ? 8 : 4, least: high ? 4 : 3, soft: !!high, step: high > 1 ? 1.35 : high ? 4.6 : 7, ambient: light.soft });
+  const coat = light.soft && groom(cat, { layers: high > 1 ? 32 : high ? 9 : 4, least: high ? 5 : 3, soft: !!high, step: high > 1 ? 1.35 : high ? 4.2 : 6, ambient: light.soft });
   const feet = art.group(where.x, -0.069, where.z, where.yaw, 1.245);
   feet.shadow(0, 0.01, 0, 15, 12, 0.87);
   for (const s of [-1, 1]) feet.shadow(s * 3, 0.02, 2, 6, 5, 0.74);

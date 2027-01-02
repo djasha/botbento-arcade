@@ -56,6 +56,9 @@ function trackBed(scene, track, high) {
   );
   top.name = "The race ribbon";
   top.receiveShadow = true;
+  // Near things are drawn first, then the road, the floor and the walls, so
+  // nothing large is shaded only to be covered.
+  top.renderOrder = 1;
   surfaceLight(top.material, track.id, "road");
   scene.add(top);
   const cuts = [];

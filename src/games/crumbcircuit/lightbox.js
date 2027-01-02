@@ -81,7 +81,7 @@ export function surfaceLight(mat, id, finish = "paint", high = 1) {
         ? finish
         : "plain";
   const leaf = finish === "leaf";
-  mat.customProgramCacheKey = () => "crumb-3-" + variant + "-" + id + (high ? "" : "-low");
+  mat.customProgramCacheKey = () => "crumb-3-" + variant + "-" + id + (leaf && !high ? "-low" : "");
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader =
       "varying vec3 setPoint;\n" +

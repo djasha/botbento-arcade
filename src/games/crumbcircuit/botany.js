@@ -214,6 +214,7 @@ export function ivy(k, seed, span, leaves = 14) {
   const rand = randomSequence(seed + 168);
   const at = (u) => [span * (u - 0.5), -span * 0.2 * Math.sin(u * PI), 0.5 * Math.sin(u * 6)];
   const count = Math.round(leaves * (k.high > 1 ? 3.4 : k.high ? 2 : 1.2));
+  const tiles = [];
   for (let i = 0; i < count; i++) {
     const u = (i + 0.3 + 0.5 * rand()) / count,
       [x, y, z] = at(u),
@@ -233,12 +234,15 @@ export function ivy(k, seed, span, leaves = 14) {
       4,
     );
     // They overlap like tiles and turn a little toward the window.
-    ivyLeaf(
+    tiles.push([
       k.group(x + dx, y - drop, z + dz, [-0.45 + rand() * 0.5, side * 0.35 + rand() * 0.5 - 0.25, side * 0.5 + rand() * 0.5 - 0.25]),
       seed + i,
       0.72 + rand() * 0.62,
       0.78 + 0.22 * rand(),
-    );
+      z + dz,
+    ]);
   }
+  // Nearest first, so the ones behind are skipped where they are covered.
+  for (const tile of tiles.sort((a, b) => b[4] - a[4])) ivyLeaf(...tile);
   k.line("#6d7a3a", steps(0, 1, leaves).map(at), 0.06, "leaf", leaves * 2);
 }

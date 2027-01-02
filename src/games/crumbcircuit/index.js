@@ -50,6 +50,7 @@ function fleet(scene, options, high) {
     const helmet = car.getObjectByName("toy-driver");
     helmet.scale.setScalar(variants[slot] === "bolt" ? 1.24 : 1.47);
     car.traverse((o) => {
+      if (o.isMesh && !o.material.transparent) o.renderOrder = -1;
       if (o.isMesh && (!high || o.material.transparent)) {
         o.castShadow = false;
         o.receiveShadow = false;
