@@ -12,23 +12,36 @@ const btn = (key, text, glyph, cls="", disabled=false) => '<button data-do="'+ke
 const heading = (title, button) => '<header><img width="36" height="36" alt="" src="./favicon.svg"><h1>'+title+'</h1>'+button+'</header>';
 const subheading = (title,action,label=action) => '<header class="pt-sub"><h1>'+title+'</h1>'+
   '<button data-do="close" aria-label="'+action+'">'+icon("back",16)+label+'</button></header>';
-const hero = (g,choose) => '<div class="pt-art"><img alt="" fetchpriority="high" srcset="'+image(g)+' 480w, ./covers/card/'+g.id+'.webp 1120w" sizes="(max-width:600px) 100vw, 500px" src="'+image(g)+'">'+
-  (choose ? btn("pick","Switch game","grid","pt-switch") : "")+'<div><h2>'+esc(g.title)+'</h2><p>'+esc(typeOf(g))+'</p></div></div>';
+// The cover also lights the page behind it. Its small copy is enough for a glow.
+const aura = g => '<img class="pt-aura" alt="" src="'+image(g)+'">';
+const hero = (g,choose) => '<div class="pt-art"><img alt="" fetchpriority="high" srcset="'+image(g)+' 480w, ./covers/card/'+g.id+'.webp 1120w" sizes="(max-width:639px) 100vw, 680px" src="'+image(g)+'">'+
+  (choose ? btn("pick","Switch game","grid","pt-switch") : "")+'<div><p class="pt-tags">'+typeOf(g).split(" · ").map(tag=>'<small>'+esc(tag)+'</small>').join("")+
+  '</p><h2>'+esc(g.title)+'</h2><p>'+esc(g.intro)+'</p></div></div>';
 export const getGame = id => titles.find(g => g.id === id);
 
-function roster(p) {
-  return p.seats.map(s=>{
+const pill = (kind,text) => '<small class="pt-pill pt-'+kind+'">'+text+'</small>';
+// Four rows always, so nobody's row moves when a friend arrives. The open seat
+// is a second way to invite once the main button has become Start or Ready.
+function roster(p,invite) {
+  const rows = p.seats.map(s=>{
     const status = !s.online ? "Reconnecting" : p.phase === "loading" && s.inRound ? (s.loaded ? "Loaded" : "Loading…") :
       p.phase === "playing" ? (s.inRound ? "Playing" : "Next round") :
       (s.ready || p.host === s.n) ? "Ready" : "Waiting";
     const name = s.name || "Player " + s.n;
-    const self = s.n === p.you;
-    return '<li><i data-slot="'+s.n+'">'+esc(Array.from(s.name || String(s.n))[0].toUpperCase())+'</i>'+
-      (self?'<button data-do="name" aria-label="Edit your party name">':"<strong>")+
-      '<b dir="auto">'+esc(self && !s.name?"You":name)+'</b>'+(self && s.name?" · You":"")+
-      (p.host===s.n?'<small>Host</small>':"")+(self?(s.name?icon("mix",14):'<span class="pt-add">Add name</span>')+"</button>":"</strong>")+
-      '<span class="'+(["Ready","Playing","Loaded"].includes(status)?"pt-ok":"")+'">'+status+'</span></li>';
-  }).join("");
+    const self = s.n === p.you, ok = ["Ready","Playing","Loaded"].includes(status);
+    return '<li class="'+(ok?"pt-on":s.online?"":"pt-away")+'"><i data-slot="'+s.n+'" aria-hidden="true">'+esc(Array.from(s.name || String(s.n))[0].toUpperCase())+'</i>'+
+      (self?'<button data-do="name" aria-label="Edit your party name"><b dir="auto">'+esc(s.name || "Add name")+'</b>'+icon("mix",14)+'</button>':
+        '<strong><b dir="auto">'+esc(name)+'</b></strong>')+
+      (self?pill("you","You"):"")+(p.host===s.n?pill("host","Host"):"")+(s.bot?pill("bot","Bot"):"")+
+      '<span class="pt-state'+(ok?" pt-ok":"")+'">'+status+'</span></li>';
+  });
+  for(let n=rows.length;n<4;n++){
+    const first=n===p.seats.length;
+    rows.push('<li class="pt-open"'+(first?"":' aria-hidden="true"')+'><i aria-hidden="true">+</i>'+
+      (first && invite ? '<button data-do="invite" aria-label="Invite a friend to the open seat"><b>Open seat</b><span class="pt-add">Invite</span></button>' :
+        '<strong><b>Open seat</b></strong>'+(first?'<span>Waiting for a friend</span>':""))+'</li>');
+  }
+  return rows.join("");
 }
 
 const notes = {
@@ -43,7 +56,7 @@ export function entryView(g,status,embedded) {
     status === "full" ? "There’s space for four. Try again when someone leaves." :
     status === "expired" ? "Ask the host for a new party link." : "";
   const exit = embedded ? btn("exit","Back to Arcade","back") : '<a href="./">'+icon("back")+'Arcade</a>';
-  return heading("Party",exit) + hero(g,false)+'<section class="pt-info" role="status"><h3>'+notes[status]+'</h3>'+
+  return aura(g) + heading("Party",exit) + hero(g,false)+'<section class="pt-info" role="status"><h3>'+notes[status]+'</h3>'+
     (line ? '<p>'+line+'</p>' : "")+'</section><footer>'+
     (join || create ? btn("join",join?"Join party":"Start party","users","pt-main") :
     retry ? btn("retry","Try again","replay","pt-main") :
@@ -76,6 +89,8 @@ export function suggestedName(profile) {
   return partyName(profile.displayName) || partyName(profile.handle);
 }
 
+// What party-page.js says once the link is on the clipboard.
+const copiedNote = "Invite link copied.";
 export function panelView(p,screen,embedded,notice,canShare=false) {
   const host = p.you===p.host, current=getGame(p.game);
   const here=p.seats.filter(s=>s.online);
@@ -93,18 +108,22 @@ export function panelView(p,screen,embedded,notice,canShare=false) {
   const action = loading && me.inRound ? btn("back","Cancel loading","close") :
     playing && me.inRound ? btn("back",host?"Regroup":"Return to party","back") :
     p.phase!=="lobby" ? btn("wait","Waiting for next round","history","",true) :
-    choose ? "" :
-    host && !alone ? (ready===here.length ? btn("launch","Play together","play","pt-main") :
+    choose ? (host ? btn("pick","Switch game","grid","pt-main") : "") :
+    host && !alone ? (ready===here.length ? btn("launch","Start game","play","pt-main") :
       btn("launch",ready+" of "+here.length+" ready","users","pt-wait",true)) :
-    !host ? btn("ready",me.ready?"Ready · Undo":"I’m ready","check",me.ready?"":"pt-main") : "";
-  const invite=btn("invite",embedded?"Invite friends":"Invite","users",alone?"pt-main":"",full);
-  const leave=btn("leave","Leave","external","pt-leave");
-  return (embedded?"":heading("Party",leave))+
+    !host ? btn("ready",me.ready?"Ready · Undo":"Ready up","check",me.ready?"pt-undo":"pt-main") : "";
+  const first=alone && !full && !action;
+  const copied=notice===copiedNote;
+  const copy='<button data-do="copy" class="pt-copy'+(copied?" pt-done":"")+'" aria-label="'+(copied?"Invite link copied":"Copy invite link")+'">'+
+    icon(copied?"check":"copy",18)+'<span>'+(copied?"Link copied":"Copy<em> invite</em> link")+'</span></button>';
+  return aura(current)+(embedded?"":heading("Party",""))+
     '<div class="pt-cols">'+hero(current,host&&!loading)+
     '<div class="pt-people"><div class="pt-caption"><h3>Party size <small>'+here.length+' / 4</small></h3>'+
-    '<div class="pt-tools">'+(canShare&&!full?btn("share","Share party link","share","round"):"")+(full?"":btn("copy","Copy invite link","copy","round"))+(embedded?leave:"")+'</div></div><ul>'+roster(p)+'</ul>'+
+    (canShare&&!full?btn("share","Share party link","share","round"):"")+'</div><ul>'+roster(p,!first)+'</ul>'+
     '<p role="status" class="pt-hint">'+esc(notice || (loading?team.filter(s=>s.loaded).length+" of "+count+" loaded":
       choose?(host?"2 players only. Switch games to play with everyone.":"2 players only. The host can switch games."):
-      alone?"One link works for every game.":playing&&!me.inRound?"You’re in for the next round.":!host&&p.phase==="lobby"?"The host starts when everyone is ready.":""))+'</p></div></div>'+
-    (choose?"":'<footer>'+(full?"":invite)+action+'</footer>');
+      alone?"One link works for every game.":playing&&!me.inRound?"You’re in for the next round.":
+      p.phase!=="lobby"?"":!host?"The host starts when everyone is ready.":ready===here.length?"Everyone’s ready. Play together.":""))+'</p></div></div>'+
+    '<footer>'+btn("leave","Leave","close","pt-leave")+(full?"":copy)+
+    (first?btn("invite",embedded?"Invite friends":"Invite","users","pt-main"):action)+'</footer>';
 }
