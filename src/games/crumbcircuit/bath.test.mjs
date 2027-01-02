@@ -6,6 +6,7 @@ import { course, KICK, LEAP, SUDS, WIDTH } from "./circuit.js";
 import { createRace } from "./sim.js";
 import { melt, peaks, soapFilm } from "./bath-foam.js";
 import { bathroom } from "./bath.js";
+import { washSound } from "./bath-sound.js";
 import { createDriver, drive, DRIFT_READY } from "./handling.js";
 
 // Recorded before Bubble Bay. A replay, a saved run or a player in an older
@@ -160,4 +161,59 @@ test("foam lights the sparks on a straight and gives up some grip", () => {
   const turn = { x: 1, y: 1 };
   assert.ok(run(true, 6, turn).x < run(false, 6, turn).x * 0.7);
   assert.deepEqual(run(undefined, 30, turn), run(false, 30, turn));
+});
+
+test("the room is heard: ducks squeak, foam fizzes, the tap swells, and nothing sticks", () => {
+  const notes = [];
+  const param = () => {
+    const p = { value: 0, aim: 0 };
+    p.setTargetAtTime = (v) => {
+      assert.ok(Number.isFinite(v));
+      p.aim = v;
+    };
+    p.setValueAtTime = p.exponentialRampToValueAtTime = (v) => assert.ok(v > 0 && Number.isFinite(v));
+    return p;
+  };
+  const gains = [];
+  const node = (extra = {}) => ({ connect() {}, disconnect() {}, start() {}, stop() {}, ...extra });
+  const ctx = {
+    currentTime: 0,
+    createBufferSource: () => node(),
+    createBiquadFilter: () => node({ frequency: param(), Q: param() }),
+    createGain() {
+      const made = node({ gain: param() });
+      gains.push(made.gain);
+      return made;
+    },
+    createStereoPanner: () => node({ pan: param() }),
+    createOscillator() {
+      const made = node({ frequency: param() });
+      made.start = () => notes.push(made.type);
+      return made;
+    },
+  };
+  const race = createRace({ seed: 7, options: { stageId: "bath", coopMode: "solo" } }),
+    sound = washSound(ctx, null, null, race.track, {
+      tap: { x: 54.5, z: 38.5 },
+      ducks: [40, 120, 300].map((d) => ({ ...race.track.sample(d, 9), scale: 3 })),
+      films: [164],
+    });
+  const [tap, foam] = gains;
+  let loud = 0,
+    fizz = 0;
+  for (let tick = 0; tick < 1500; tick++) {
+    race.update(1 / 60, race.botPolicy(0, { traits: { riskTolerance: 0.9 } }));
+    const car = race.cars[0];
+    ctx.currentTime = tick / 60;
+    sound.update([car], tick);
+    loud = Math.max(loud, tap.aim);
+    if (foam.aim > 0) fizz++;
+    assert.equal(foam.aim > 0, car.air < 0.05 && !car.finishAt && race.track.slick(car.distance, car.x));
+  }
+  // A squeak is two notes. One lap passes each duck once.
+  const squeaks = notes.filter((type) => type === "triangle").length / 2;
+  assert.ok(squeaks >= 3 && squeaks <= 6, squeaks + " squeaks");
+  assert.ok(loud > 0.1 && tap.aim < loud / 2, "the tap fades behind the car");
+  assert.ok(notes.includes("sine"), "the soap film pops");
+  sound.stop();
 });

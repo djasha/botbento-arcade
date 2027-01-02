@@ -7,6 +7,7 @@ import { surfaceLight } from "./lightbox.js";
 import { themes, paintSurface, randomSequence, windowArt } from "./surfaces.js";
 import { TUB, shore, bathwater, waterfall, tiles } from "./bath-water.js";
 import { peaks, foamMaterial, soapBubbles, carpets, soapFilm, crossed } from "./bath-foam.js";
+import { washSound } from "./bath-sound.js";
 import {
   duckBody,
   duckFace,
@@ -509,6 +510,13 @@ export function bathroom(scene, track, high, still) {
       g.rotation.x = -0.08;
       head.add(g);
     },
+    // Big ducks are worth hearing. Ducklings would never stop.
+    sound: (ctx, output, noise) =>
+      washSound(ctx, output, noise, track, {
+        tap: pool,
+        ducks: ducks.filter((one) => one.scale > 1.3),
+        films: films.map((film) => film.d),
+      }),
     animate(time, drivers, cars, racers) {
       const t = still ? 0 : time,
         dt = Math.max(0, Math.min(0.1, time - last));

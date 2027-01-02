@@ -360,6 +360,7 @@ export function buildRoom(scene, track, renderer, high, reducedMotion) {
   scene.add(dust);
   return {
     follow: light.follow,
+    sound: bath?.sound,
     animate(time, tick, point, drivers, models, cars) {
       const t = reducedMotion ? 0 : time;
       bath?.animate(time, drivers, models, cars);

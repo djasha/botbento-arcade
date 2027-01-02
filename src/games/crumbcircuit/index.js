@@ -267,7 +267,7 @@ export function createGame({
     setDraw && !softwareRenderer(renderer)
       ? miniatureLens(renderer, high, track.id === "moon", reducedMotion)
       : null;
-  const motor = motorSound(options, split);
+  const motor = motorSound(options, split, room.sound);
   const views = [camera, camera.clone()];
   const state = race.cars.map(() => ({ d: 0, x: 0, air: 0, speed: 0, steer: 0 }));
   const last = state.map((c) => ({ ...c }));

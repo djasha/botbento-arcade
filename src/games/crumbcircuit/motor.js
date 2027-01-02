@@ -82,12 +82,13 @@ function makeMotor(ctx, output, pan, index, road) {
   };
 }
 
-export function motorSound(options, split) {
+export function motorSound(options, split, ambience) {
   const Audio = globalThis.AudioContext ?? globalThis.webkitAudioContext;
   let ctx,
     bus,
     mix,
     engines,
+    room,
     lastTick,
     disabled = !Audio || typeof options.audible !== "function" || options.mode === "botvbot";
   function open() {
@@ -103,6 +104,7 @@ export function motorSound(options, split) {
     const channel = road.getChannelData(0);
     for (let i = 0; i < channel.length; i++) channel[i] = Math.random() * 2 - 1;
     engines = (split ? [-0.55, 0.55] : [0]).map((pan, i) => makeMotor(ctx, mix.sfx, pan, i, road));
+    room = ambience?.(ctx, mix.sfx, road);
   }
   function silence() {
     if (!ctx || !bus) return;
@@ -114,10 +116,11 @@ export function motorSound(options, split) {
   function dispose() {
     silence();
     for (const engine of engines ?? []) engine.stop();
+    room?.stop();
     mix?.dispose();
     bus?.disconnect();
     if (!options.getAudioContext) ctx?.close().catch(() => {});
-    ctx = bus = mix = engines = null;
+    ctx = bus = mix = engines = room = null;
   }
   return {
     frame(playing, cars, slot, tick) {
@@ -142,6 +145,7 @@ export function motorSound(options, split) {
         level.setTargetAtTime(0, now + 0.146, 0.028);
         engines[0].update(cars[slot]);
         if (split) engines[1].update(cars[1]);
+        room?.update(split ? cars.slice(0, 2) : [cars[slot]], tick);
       } catch {
         disabled = true;
         dispose();
