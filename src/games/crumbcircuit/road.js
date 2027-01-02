@@ -2,9 +2,9 @@ import * as T from "three";
 import { gates, HOOP_HEIGHT } from "./gates.js";
 import { surfaceLight } from "./lightbox.js";
 import { WIDTH, PAW, KICKER, delta, pawAt } from "./circuit.js";
-import { workshop, inLane, INK, MILK, YELLOW, PI, turn } from "./craft.js";
+import { workshop, inLane, soften, INK, MILK, YELLOW, PI, turn } from "./craft.js";
 import { themes, raceMaterial, hazeTexture } from "./surfaces.js";
-import { fuse, place, tint } from "./toys-shape.js";
+import { fuse, lathe, place, tint, tube } from "./toys-shape.js";
 
 // Follow the actual track frame, including the uphill and downhill stretches.
 function strip(track, section, segments) {
@@ -248,21 +248,58 @@ function startLine(kit, track, scene) {
   };
 }
 
-function buttonGeometry() {
-  const items = [];
-  const add = (g, c, x = 0, y = 0, z = 0) => items.push(tint(place(g, [x, y, z]), c));
-  add(new T.CylinderGeometry(0.401, 0.401, 0.128, 22).rotateX(PI / 2), "#f29a19");
-  add(new T.TorusGeometry(0.355, 0.059, 6, 22), "#ffda4b", 0, 0, 0.054);
-  add(new T.TorusGeometry(0.36, 0.044, 5, 20), "#fff0a5", 0, 0, -0.056);
-  for (const x of [-0.082, 0.082])
-    for (const y of [-0.082, 0.082]) {
-      add(new T.CircleGeometry(0.058, 9), "#874017", x, y, 0.068);
-      add(new T.CircleGeometry(0.058, 9).rotateY(PI), "#874017", x, y, -0.068);
-    }
+// A pressed brass button: a rolled rim, a dished middle and a cross of red
+// thread still caught in the holes.
+function buttonGeometry(high) {
+  const items = [],
+    n = high > 1 ? 56 : high ? 40 : 22;
+  const add = (g, c, at = [0, 0, 0], turn) => items.push(tint(place(g, at, turn), c));
+  const side = soften(
+    [
+      [0.001, 0.028],
+      [0.2, 0.03],
+      [0.262, 0.05],
+      [0.3, 0.083],
+      [0.365, 0.098],
+      [0.404, 0.055],
+      [0.408, -0.055],
+      [0.365, -0.098],
+      [0.3, -0.083],
+      [0.262, -0.05],
+      [0.2, -0.03],
+      [0.001, -0.028],
+    ],
+    0.03,
+    high ? 2 : 1,
+  );
+  const deep = new T.Color("#d97a12"),
+    gold = new T.Color("#ffb92e"),
+    pale = new T.Color("#ffe88a"),
+    tone = new T.Color();
+  add(lathe(side.reverse(), n).rotateX(PI / 2), (p, i) => {
+    const r = Math.hypot(p.getX(i), p.getY(i)),
+      lift = Math.abs(p.getZ(i));
+    return tone.copy(deep).lerp(gold, Math.min(1, lift * 9)).lerp(pale, Math.max(0, lift - 0.07) * 22 * (r > 0.3 ? 1 : 0));
+  });
+  for (const face of [1, -1]) {
+    for (const x of [-0.085, 0.085])
+      for (const y of [-0.085, 0.085])
+        add(new T.CircleGeometry(0.047, high ? 14 : 8), "#6b2c10", [x, y, face * 0.0335], [0, face > 0 ? 0 : PI, 0]);
+    for (const s of [-1, 1])
+      add(
+        tube(
+          [-1, -0.5, 0, 0.5, 1].map((t) => [t * 0.085, t * s * 0.085, face * (0.03 + 0.026 * (1 - t ** 4) + (s > 0 ? 0.012 * (1 - t * t) : 0))]),
+          0.017,
+          high ? 10 : 5,
+          high ? 7 : 4,
+        ),
+        "#e5433a",
+      );
+  }
   return fuse(items);
 }
 
-function buttons(scene, track) {
+function buttons(scene, track, high) {
   const points = track.items
     .filter((o) => o.kind === "button" || o.kind === "sky")
     .map((o) => ({
@@ -270,7 +307,7 @@ function buttons(scene, track) {
       p: track.sample(o.d, o.x, o.kind === "sky" ? HOOP_HEIGHT : 0.79),
     }));
   const coins = new T.InstancedMesh(
-    buttonGeometry(),
+    buttonGeometry(high),
     new T.MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.27,
@@ -292,9 +329,35 @@ function buttons(scene, track) {
     }),
     points.length,
   );
+  // Their shadows tell the driver which lane each one hangs over.
+  const prints = new T.InstancedMesh(
+    new T.PlaneGeometry(1.15, 0.62).rotateX(-PI / 2),
+    new T.MeshBasicMaterial({
+      color: "#1d0f1c",
+      transparent: true,
+      map: hazeTexture(),
+      opacity: 0.62,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    }),
+    points.length,
+  );
+  prints.name = "Button shadows";
+  prints.renderOrder = 1;
+  const ground = points.map(({ d, x, kind }) => {
+    const p = track.sample(d, x),
+      size = kind === "sky" ? 1.35 : 1;
+    return new T.Matrix4().compose(
+      new T.Vector3(p.x, p.y + 0.03, p.z),
+      new T.Quaternion().setFromEuler(new T.Euler(Math.atan(p.slope), p.yaw, 0, "YXZ")),
+      new T.Vector3(size, 1, size),
+    );
+  });
   coins.name = "Gold buttons";
   glow.name = "Button halos";
-  for (const mesh of [coins, glow]) {
+  for (const mesh of [coins, glow, prints]) {
     mesh.frustumCulled = false;
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
     scene.add(mesh);
@@ -327,12 +390,13 @@ function buttons(scene, track) {
       o.rotation.set(0, p.yaw + 0.77 * Math.sin(time * 3.4 + i * 0.28), 0.19 * Math.sin(time * 1.4));
       o.updateMatrix();
       coins.setMatrixAt(shown, o.matrix);
+      prints.setMatrixAt(shown, ground[i]);
       o.rotation.set(0, p.yaw, 0);
       o.updateMatrix();
       glow.setMatrixAt(shown++, o.matrix);
     }
-    coins.count = glow.count = shown;
-    coins.instanceMatrix.needsUpdate = glow.instanceMatrix.needsUpdate = true;
+    coins.count = glow.count = prints.count = shown;
+    coins.instanceMatrix.needsUpdate = glow.instanceMatrix.needsUpdate = prints.instanceMatrix.needsUpdate = true;
   };
 }
 
@@ -343,7 +407,7 @@ export function buildRoad(scene, track, high) {
   hurdles(k, track, high);
   const targets = gates(scene, track, k, high);
   k.finish();
-  const animate = buttons(scene, track);
+  const animate = buttons(scene, track, high);
   const p = track.sample(PAW, 3.42, 0.041);
   const warning = new T.Mesh(
     new T.RingGeometry(0.62, 0.85, 30),

@@ -268,7 +268,7 @@ function sunlight(scene, renderer, high, id) {
   if (renderer?.shadowMap) renderer.shadowMap.enabled = !!shadows;
   let env = null;
   if (renderer?.isWebGLRenderer && renderer.getRenderTarget) {
-    env = lightbox(renderer, id);
+    env = lightbox(renderer, id, high);
     scene.environment = env.texture;
     scene.environmentIntensity = night ? 0.72 : 0.73;
   }
@@ -280,13 +280,13 @@ function sunlight(scene, renderer, high, id) {
   sun.position.set(11, 49, -37);
   if (shadows) {
     sun.castShadow = true;
-    const size = high ? 2048 : 1024;
+    const size = high > 1 ? 4096 : high ? 2048 : 1024;
     sun.shadow.mapSize.set(size, size);
     Object.assign(sun.shadow.camera, { left: -22, right: 22, top: 22, bottom: -22, near: 1, far: 115 });
     sun.shadow.camera.updateProjectionMatrix();
     sun.shadow.normalBias = high ? 0.022 : 0.04;
     sun.shadow.bias = -0.00032;
-    sun.shadow.radius = high ? 2.3 : 1.6;
+    sun.shadow.radius = high > 1 ? 3.6 : high ? 2.3 : 1.6;
   }
   scene.add(sun, sun.target);
   const rim = new T.DirectionalLight(night ? "#fe70b4" : "#ffd3a1", night ? 1.28 : 0.48);
@@ -294,6 +294,14 @@ function sunlight(scene, renderer, high, id) {
   scene.add(rim);
   return {
     soft: env?.texture && env.soft.map((c) => c.map((v) => v * scene.environmentIntensity)),
+    ease(level) {
+      const { shadow } = sun;
+      if (level < 3 || shadow.mapSize.x <= 2048) return;
+      shadow.mapSize.set(2048, 2048);
+      shadow.radius = 2.3;
+      shadow.map?.dispose();
+      shadow.map = null;
+    },
     follow(p) {
       if (!shadows) return;
       // Snap the light to texels to keep the tabletop shadow stable while driving.
@@ -325,7 +333,7 @@ export function buildRoom(scene, track, renderer, high, reducedMotion) {
   cat.rotation.y = where.yaw;
   cat.scale.setScalar(1.245);
   scene.add(cat);
-  const coat = light.soft && groom(cat, { layers: high ? 12 : 6, soft: high, ambient: light.soft });
+  const coat = light.soft && groom(cat, { layers: high > 1 ? 32 : high ? 12 : 6, soft: !!high, step: high > 1 ? 1.35 : 3.2, ambient: light.soft });
   const feet = art.group(where.x, -0.069, where.z, where.yaw, 1.245);
   feet.shadow(0, 0.01, 0, 15, 12, 0.87);
   for (const s of [-1, 1]) feet.shadow(s * 3, 0.02, 2, 6, 5, 0.74);
@@ -334,7 +342,7 @@ export function buildRoom(scene, track, renderer, high, reducedMotion) {
   const [head, ...perk] = ["cat-head", "cat-ear-left", "cat-ear-right", "cat-lid-upper-left", "cat-lid-upper-right", "cat-pupil-left", "cat-pupil-right"].map((name) => cat.getObjectByName(name));
   const rng = randomSequence(577),
     coords = [];
-  for (let i = 0; i < (high ? 610 : 220); i++)
+  for (let i = 0; i < (high > 1 ? 1500 : high ? 610 : 220); i++)
     coords.push(rng() * 144 - 25, rng() * 21 + 2.7, rng() * 126 - 63);
   const geo = new T.BufferGeometry();
   geo.setAttribute("position", new T.Float32BufferAttribute(coords, 3));
@@ -355,6 +363,10 @@ export function buildRoom(scene, track, renderer, high, reducedMotion) {
   return {
     follow: light.follow,
     see: coat?.see,
+    ease(level) {
+      light.ease(level);
+      coat?.limit([32, 22, 15, 11][level]);
+    },
     animate(time, tick, point) {
       const t = reducedMotion ? 0 : time;
       const gaze = 0.54 + 0.28 * Math.sin(t * 0.86);

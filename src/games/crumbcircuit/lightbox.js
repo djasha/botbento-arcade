@@ -2,7 +2,7 @@ import * as T from "three";
 
 // A tiny HDR version of the room for the reflections on lacquer, chrome and
 // glazed ceramics. Bright window panes and black flags shape rounded edges.
-export function lightbox(renderer, id) {
+export function lightbox(renderer, id, high = 1) {
   const box = new T.Scene();
   const night = id === "moon",
     dusk = id === "sofa";
@@ -36,7 +36,7 @@ export function lightbox(renderer, id) {
     card(6 * s, 2, 10, 3.2, 5.25, night ? "#ffaf84" : "#d4ebff", 1.94);
   }
   const pmrem = new T.PMREMGenerator(renderer);
-  const target = pmrem.fromScene(box, 0.008, 0.1, 60, { size: 128 });
+  const target = pmrem.fromScene(box, 0.008, 0.1, 60, { size: high > 1 ? 256 : 128 });
   target.soft = softLight(box);
   plane.dispose();
   for (const pane of box.children) pane.material.dispose();

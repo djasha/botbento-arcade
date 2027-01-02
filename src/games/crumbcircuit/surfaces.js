@@ -196,13 +196,14 @@ function trackArt(id, w, h, ctx) {
 }
 
 export function raceMaterial(id, laps, high) {
-  const size = high ? 1024 : 512;
+  const size = high > 1 ? 2048 : high ? 1024 : 512;
   const map = paintSurface(size, size, (ctx, w, h) => trackArt(id, w, h, ctx));
   let normalMap = null,
     roughnessMap = null;
   if (map) {
     map.wrapT = T.RepeatWrapping;
     map.repeat.y = laps;
+    if (high > 1) map.anisotropy = 16;
     const rgba = map.image.getContext("2d").getImageData(0, 0, size, size).data;
     const detail = new Uint8Array(size * size * 4),
       rough = new Uint8Array(detail.length);

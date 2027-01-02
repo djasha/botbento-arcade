@@ -54,7 +54,7 @@ export function workshop(parent, high, name) {
     // The far walls of the house are only ever seen from across the room.
     const away = parent.isScene && Math.max(Math.abs(frame.elements[12] - 40), Math.abs(frame.elements[14])) > 62;
     const slack = (away ? 0.05 : high > 1 ? 0.0024 : 0.0052) / size;
-    const around = (r, n, top = 96) => (high ? sides(r, slack, n, high > 1 ? top * 1.5 : top) : n);
+    const around = (r, n, top = 96) => (high ? Math.max(n, sides(r, slack, n, high > 1 ? top * 1.5 : top)) : n);
     function add(g, color, position, rotation, scale = 1, finish = "paint") {
       const vein = g.attributes.vein;
       tint(g, color);
@@ -155,6 +155,13 @@ export function workshop(parent, high, name) {
       syrup: { roughness: 0.1, metalness: 0.06 },
       shade: { roughness: 0.83 },
     };
+    // Ultra adds a second, sharper reflection on everything glazed or wet.
+    const lacquer = {
+      glaze: { roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.03 },
+      satin: { clearcoat: 0.6, clearcoatRoughness: 0.12 },
+      syrup: { roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.02 },
+      berry: { clearcoat: 0.7, clearcoatRoughness: 0.14 },
+    };
     for (const [key, bins] of opaque) {
       const material =
         key === "light" || key === "bulb"
@@ -163,7 +170,9 @@ export function workshop(parent, high, name) {
               color: new T.Color().multiplyScalar(key === "bulb" ? 3.6 : 1),
               toneMapped: false,
             })
-          : new T.MeshStandardMaterial({ vertexColors: true, ...properties[key] });
+          : high > 1 && lacquer[key]
+            ? new T.MeshPhysicalMaterial({ vertexColors: true, ...properties[key], ...lacquer[key] })
+            : new T.MeshStandardMaterial({ vertexColors: true, ...properties[key] });
       for (const parts of bins.values()) {
         const mesh = new T.Mesh(fuse(parts), material);
         mesh.name = name + " / " + key;

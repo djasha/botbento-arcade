@@ -182,7 +182,7 @@ function material(map, ambient, layers, soft, wisp) {
 
 // Swap the plain skins for the layered coat. `see` picks how many layers this
 // camera can tell apart, so a distant Pepper costs next to nothing.
-export function groom(cat, { layers = 16, soft = true, density = 0.64, ambient = [[0.5, 0.5, 0.5], [0, 0, 0], [0, 0, 0], [0, 0, 0]] } = {}) {
+export function groom(cat, { layers = 16, soft = true, step = 3.2, density = 0.64, ambient = [[0.5, 0.5, 0.5], [0, 0, 0], [0, 0, 0], [0, 0, 0]] } = {}) {
   const map = strandMap();
   const coat = material(map, ambient, layers, soft, false), wisps = material(map, ambient, layers, soft, true);
   const skins = [], spot = new T.Vector3();
@@ -216,7 +216,7 @@ export function groom(cat, { layers = 16, soft = true, density = 0.64, ambient =
     limit(count) { most = Math.max(4, Math.min(layers, count)); },
     see(view, pixels) {
       const zoom = pixels / (2 * Math.tan((view.fov * Math.PI) / 360)), far = Math.max(2, head.getWorldPosition(spot).distanceTo(view.position) - 4);
-      const n = Math.round(Math.min(most, Math.max(5, (longest * zoom) / far / 3.2)));
+      const n = Math.round(Math.min(most, Math.max(5, (longest * zoom) / far / step)));
       coat.uniforms.texel.value = tile / (zoom * coat.uniforms.scale.value);
       coat.uniforms.layers.value = n;
       for (const skin of shared) skin.instanceCount = n;

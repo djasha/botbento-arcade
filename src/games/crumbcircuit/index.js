@@ -14,6 +14,8 @@ import { paddock } from "./paddock.js";
 import { miniatureLens } from "./lens.js";
 import { makePodium, posePodium } from "./podium.js";
 import { softwareRenderer } from "../../display.js";
+import { comfort, pictureTier } from "./power.js";
+import { playedWith } from "./toybox.js";
 import { hazeTexture } from "./surfaces.js";
 
 export function createAsset(accent = meta.accent) {
@@ -53,13 +55,15 @@ function fleet(scene, options, high) {
         o.receiveShadow = false;
       }
     });
+    playedWith(car);
+    // A soft pool under the floor pan and a tight, dark print at each tyre.
     const shadow = createContactShadow({
-      width: 1.57,
-      length: 2.46,
+      width: 1.5,
+      length: 2.4,
       soft: 0.49,
-      strength: 0.47,
+      strength: 0.62,
       lift: 0.035,
-      color: 0x241322,
+      color: 0x1d0f1c,
       feet: [
         [-0.54, -0.7, 0.168, 0.213],
         [0.54, -0.7, 0.168, 0.213],
@@ -72,10 +76,11 @@ function fleet(scene, options, high) {
   });
 }
 
-function trail(scene, enabled) {
+function trail(scene, enabled, rich) {
   if (!enabled) return { step() {}, reset() {} };
   const geometry = new T.BufferGeometry(),
-    max = 420;
+    max = rich ? 960 : 420,
+    puff = rich ? 14 : 8;
   const xyz = new T.BufferAttribute(new Float32Array(max * 3), 3);
   const rgb = new T.BufferAttribute(new Float32Array(max * 3), 3);
   xyz.setUsage(T.DynamicDrawUsage);
@@ -118,10 +123,10 @@ function trail(scene, enabled) {
       const mesh = models[c.slot].car;
       if (c.glowUntil > tick + LIGHTS + 14 || (c.landedAt && tick + LIGHTS - c.landedAt < 3)) {
         const landing = c.landedAt && tick + LIGHTS - c.landedAt < 3;
-        for (let j = 0; j < 8; j++) {
+        for (let j = 0; j < puff; j++) {
           const i = at++ % max,
             o = data[i];
-          const a = j * 0.7854 + tick * 0.19;
+          const a = (j * Math.PI * 2) / puff + tick * 0.19;
           o.p
             .set(Math.cos(a) * 0.74, landing ? 0.14 : 0.47, Math.sin(a) * 0.87)
             .applyQuaternion(mesh.quaternion)
@@ -256,11 +261,11 @@ export function createGame({
     track = race.track;
   const split = options.coopMode === "local2p" || options.mode === "botvbot";
   // 0 keeps old machines smooth, 1 is the standard picture, 2 uses a strong graphics card.
-  const high = { high: 1, ultra: 2 }[quality] ?? 0;
+  const high = pictureTier(quality, renderer);
   const room = buildRoom(scene, track, renderer, high, reducedMotion);
   const road = buildRoad(scene, track, high);
   const fleetModels = fleet(scene, options, high);
-  const particles = trail(scene, !reducedMotion);
+  const particles = trail(scene, !reducedMotion, high > 1);
   const rubber = wake(scene, fleetModels, reducedMotion);
   const shell = paddock(renderer?.domElement, race, split, options.difficulty);
   const hud = instruments(renderer, race, options);
@@ -335,6 +340,19 @@ export function createGame({
     });
     draw.setSplit(split, race.focus);
     if (lens) draw.minFrameTime = lens.minFrameTime;
+    const standard = draw.pixelRatio;
+    draw.pixelRatio = (scale = 1, share = 1) => {
+      if (high < 2) return standard(scale, share);
+      // Each step of the stage's frame-rate guard also thins the lens, the fur
+      // and, last of all, the shadow map.
+      const ease = comfort(scale * share),
+        canvas = renderer.domElement,
+        area = canvas.clientWidth * canvas.clientHeight || 1,
+        shared = split && !race.ended;
+      lens?.ease(ease);
+      room.ease(ease);
+      return scale * share * Math.min(globalThis.devicePixelRatio || 1, shared ? 1.8 : 2.25, Math.sqrt((shared ? 4.4e6 : 7e6) / area));
+    };
     setDraw(draw);
   }
 
@@ -399,8 +417,8 @@ export function createGame({
       shadow.position.set(p.x, p.y + ride + 0.019, p.z);
       shadow.rotation.set(pitch + (ride ? Math.atan(KICKER.height / KICKER.run) : 0), p.yaw, 0, "YXZ");
       const uniforms = shadow.material.uniforms;
-      uniforms.uBody.value.w = 0.49 / (1 + s.air * 0.93);
-      uniforms.uGrip.value = 0.52 * Math.max(0, 1 - s.air * 4);
+      uniforms.uBody.value.w = 0.66 / (1 + s.air * 1.1);
+      uniforms.uGrip.value = 0.8 * Math.max(0, 1 - s.air * 4);
       uniforms.uBody.value.z = 0.43 + 0.32 * s.air;
       shadow.scale.setScalar(1 + s.air * 0.19);
       const f =

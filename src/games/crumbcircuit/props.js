@@ -149,7 +149,8 @@ function coffee(k, c = TEAL, high) {
     ].map((v) => new T.Vector3(...v)),
   );
   const q = new T.Vector3(),
-    d = new T.Vector3();
+    d = new T.Vector3(),
+    path = spine.getSpacedPoints(40);
   k.add(
     grid(steps(0, 1, high ? 44 : 20), ring(high ? 20 : 9), (t, a) => {
       spine.getPointAt(t, q);
@@ -159,10 +160,8 @@ function coffee(k, c = TEAL, high) {
         w = 0.42 * flare * Math.sin(a);
       return [q.x - d.y * u, q.y + d.x * u, w];
     }, { wrap: true, out: (x, y, z) => {
-      const t = 3.05,
-        r = Math.hypot(x - t, y - 3.05) || 1;
-      const ring1 = 1.18;
-      return [(x - t) * (1 - ring1 / r), (y - 3.05) * (1 - ring1 / r), z];
+      const near = path.reduce((a, b) => (Math.hypot(x - b.x, y - b.y) < Math.hypot(x - a.x, y - a.y) ? b : a));
+      return [x - near.x, y - near.y, z];
     } }),
     c,
     [0, 0, 0],
@@ -629,11 +628,14 @@ function moon(k, c, high) {
       .lerp(milk, Math.min(1, Math.max(0, v + 0.035 * Math.sin((x + y * 2 + z) * 14))));
     for (const [a, b, d, r2] of craters) {
       const q = ((x - a) ** 2 + (y - b) ** 2 + (z - d) ** 2) / r2;
-      if (q < 1.46) return q < 0.95 ? face.lerp(dark, 0.25 + 0.25 * q) : face.lerp(milk, 0.82);
+      if (q < 2) {
+        face.lerp(dark, smooth(1.02, 0.72, q) * (0.22 + 0.24 * q));
+        face.lerp(milk, 0.8 * bell(q - 1.16, 0.3));
+      }
     }
     return face;
   };
-  k.oval(lamp, 0, 5, 0, 4.74, 4.73, 4.74, 0, "light", high ? 74 : 48);
+  k.oval(lamp, 0, 5, 0, 4.74, 4.73, 4.74, 0, "light", high > 1 ? 180 : high ? 128 : 48);
 }
 
 const draw = {

@@ -3,6 +3,7 @@ import { badge, sticker } from "./decals.js";
 import { roomGoals } from "./challenges.js";
 import { meta } from "./meta.js";
 import { LIGHTS, raceClock } from "./sim.js";
+import { ultraChoice } from "./power.js";
 import { playerStyles, hudStyles } from "./player-styles.js";
 
 // Extend the existing Arcade buttons in place. The shell still owns controller
@@ -149,6 +150,9 @@ export function paddock(canvas, race, split, difficulty) {
   const observer = new MutationObserver(decorate);
   observer.observe(overlay, { childList: true });
   decorate();
+  const sheet = document.getElementById("sheet");
+  const settings = new MutationObserver(() => ultraChoice(sheet));
+  if (sheet) settings.observe(sheet, { childList: true });
   let stamp = -1;
   return {
     frame() {
@@ -168,6 +172,7 @@ export function paddock(canvas, race, split, difficulty) {
     },
     dispose() {
       observer.disconnect();
+      settings.disconnect();
       stage.classList.remove("cc");
       delete stage.dataset.ccView;
       clock.remove();
