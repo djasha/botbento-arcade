@@ -361,12 +361,15 @@ test("the Arcade lists Kaze Drift with its cover, gallery, medals and captures",
   for (const width of [640, 1120, 1920]) assert.ok(statSync(new URL(`../public/covers/avif/kazedrift-${width}.avif`, import.meta.url)).size > 5000);
   for (const name of ["aozora-wet-reflection", "powerslide-and-traffic", "ollie-cones-air-trick", "skater-customizer-3d", "yugure-sunset-coast"])
     assert.deepEqual(webp(`docs/performance/kazedrift-v1/${name}.webp`), [1920, 1080]);
+  for (const name of ["shiozaki-night-lanterns", "aozora-tailwind-speed", "trick-grab-or-360-air", "yugure-harbour-finish"])
+    assert.deepEqual(webp(`docs/performance/kazedrift-v2/${name}.webp`), [1920, 1080]);
 });
 
 // ---- The real page in Chromium, drawn on the CPU ---------------------------
 const chrome = [process.env.CHROME_BIN, "/usr/bin/google-chrome", "/usr/bin/chromium"].find(p => p && existsSync(p));
 
-async function open(t, { width, height, touch = false }) {
+// `high` draws the full-quality pipeline, which a page on a software renderer never picks for itself.
+async function open(t, { width, height, touch = false, high = false }) {
   const { createServer } = await import("vite");
   const dir = mkdtempSync(join(tmpdir(), "kazedrift-")), errors = [], pending = new Map();
   const server = await createServer({
@@ -377,7 +380,9 @@ async function open(t, { width, height, touch = false }) {
       // Another game's packed file exists only after a build.
       resolveId: id => (id.includes(".studio-dist/") ? "\0packed" : null), load: id => (id === "\0packed" ? 'export default ""' : null),
       transform: (code, id) => (id.endsWith("/src/player.js")
-        ? code.replace("game=factory.createGame(", "game=globalThis.kaze=factory.createGame(").replace("stage=createStage(", "stage=globalThis.kazeStage=createStage(") : null),
+        ? code.replace("game=factory.createGame(", "game=globalThis.kaze=factory.createGame(").replace("stage=createStage(", "stage=globalThis.kazeStage=createStage(")
+          .replace("function buildGame(settings={}){", "globalThis.kazeBuild=buildGame;globalThis.kazeState=state;function buildGame(settings={}){")
+        : high && id.endsWith("/src/display.js") ? code.replace("try {", "return false; try {") : null),
     }],
   });
   await server.listen();
@@ -446,9 +451,13 @@ async function open(t, { width, height, touch = false }) {
     await send("Input.dispatchTouchEvent", { type, touchPoints: [...fingers.values()] });
   };
   const lift = async name => { fingers.delete(name); await send("Input.dispatchTouchEvent", { type: fingers.size ? "touchMove" : "touchEnd", touchPoints: [...fingers.values()] }); };
-  await send("Page.navigate", { url: server.resolvedUrls.local[0] + "?game=kazedrift" });
-  await until('document.querySelector(".stage")?.dataset.mode==="ready" && !!globalThis.kaze', "the start card");
-  return { run, until, key, press, errors, send, middle, finger, lift };
+  if (high) await send("Page.addScriptToEvaluateOnNewDocument", { source: `try{localStorage.setItem("botbento.arcade.settings.v1",'{"quality":"high"}')}catch{}` });
+  const load = async () => {
+    await send("Page.navigate", { url: server.resolvedUrls.local[0] + "?game=kazedrift" });
+    await until('document.querySelector(".stage")?.dataset.mode==="ready" && !!globalThis.kaze', "the start card");
+  };
+  await load();
+  return { run, until, key, press, errors, send, middle, finger, lift, load };
 }
 
 // Draws one frame and reads it back, with the mirror on and off.
@@ -478,7 +487,8 @@ function checkFrame(f) {
   assert.deepEqual([f.glError, f.lost], [0, false]);
 }
 
-for (const [name, view] of Object.entries({ "1920×1080": { width: 1920, height: 1080 }, "390×844": { width: 390, height: 844, touch: true } }))
+const phone = { width: 390, height: 844, touch: true };
+for (const [name, view] of Object.entries({ "1920×1080": { width: 1920, height: 1080 }, "390×844": phone, "844×390": { ...phone, width: 844, height: 390 } }))
   test(`a real ${name} page starts, reflects, dresses the skater and answers every control`, { skip: !chrome && "Chrome is not installed", timeout: 240_000 }, async t => {
     const { run, until, key, press, errors, send, middle, finger, lift } = await open(t, view);
     checkFrame(await run(frame));
@@ -534,3 +544,110 @@ for (const [name, view] of Object.entries({ "1920×1080": { width: 1920, height:
     await send("Page.navigate", { url: "about:blank" });
     assert.deepEqual(errors, []);
   });
+
+// Skates the page's own race by hand, tick by tick, and counts what each picture takes to draw.
+const driver = `(()=>{
+  window.requestAnimationFrame=()=>0;
+  globalThis.rig={
+    build(stage,mode){kazeBuild({mode,stageId:stage,character:"aoi",partner:"ren",subMode:"versus"});kaze.reset();kazeState("play");kaze.render(0,"play",1)},
+    go(until,more=0){
+      const keep=[{},{}]; let left=-1;
+      for(let n=0;n<9000;n++){
+        const q=kaze.inspect(), r=q.riders[0];
+        if(left<0&&until(r,q))left=more;
+        if(left===0)return {d:r.d,kmh:r.v*3.6,done:!!r.finishAt};
+        if(left>0)left--;
+        const a={...kaze.botPolicy(0,{traits:{riskTolerance:.8}},keep[0])}, b=kaze.botPolicy(1,undefined,keep[1]);
+        kaze.update(1/60,a,b); kaze.render(1/60,"play",1);
+      }
+      throw Error("never got there");
+    },
+    count(){
+      const {renderer}=kazeStage, info=renderer.info, was=renderer.render; let mirror=0;
+      info.autoReset=false; info.reset();
+      renderer.render=function(...a){const before=info.render.triangles;was.apply(this,a);if(this.getRenderTarget())mirror+=info.render.triangles-before};
+      kazeStage.draw(); renderer.render=was; info.autoReset=true;
+      return {calls:info.render.calls,triangles:info.render.triangles,mirror};
+    },
+    pixels(){kazeStage.draw();const gl=kazeStage.renderer.getContext(),w=gl.drawingBufferWidth,h=gl.drawingBufferHeight,p=new Uint8Array(w*h*4);gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,p);return {p,w,h}},
+    thing(name){return kazeStage.scene.getObjectsByProperty("name",name).filter(o=>o.visible&&(o.count===undefined||o.count>0))[0]},
+  };
+})()`;
+
+test("full quality stays within 450,000 triangles and 65 draws on every coast, mirror and shadows included", { skip: !chrome && "Chrome is not installed", timeout: 240_000 }, async t => {
+  const { run, errors, send } = await open(t, { width: 640, height: 360, high: true });
+  await run(driver);
+  assert.equal(await run("kazeStage.renderer.shadowMap.enabled"), true, "the full pipeline is on");
+  // three.js does all its own work and counting here. Only the calls that would fill pixels are left out, so every stretch of road can be checked.
+  await run(`{const gl=kazeStage.renderer.getContext();kazeStage.draw();for(const k of ["drawElements","drawArrays","drawElementsInstanced","drawArraysInstanced","generateMipmap","blitFramebuffer"])gl[k]=()=>{}}`);
+  for (const [stage, mode, most, draws] of [["aozora", "solo", 450_000, 65], ["yugure", "solo", 450_000, 65], ["shiozaki", "solo", 450_000, 65], ["shiozaki", "local2p", 850_000, 130]]) {
+    const { rows, first, last } = await run(`(()=>{
+      rig.build("${stage}","${mode}"); const rows=[rig.count()], info=kazeStage.renderer.info, built=()=>info.programs.length+" shaders, "+info.memory.textures+" textures", first=built();
+      for(let d=6;;d+=6){const at=rig.go(r=>r.d>=d||r.finishAt);rows.push(rig.count());if(at.done)break}
+      for(let i=0;i<6;i++){rig.go(()=>true,20);rows.push(rig.count())} return {rows,first,last:built()};
+    })()`);
+    const triangles = rows.map(r => r.triangles), calls = rows.map(r => r.calls), average = Math.round(triangles.reduce((a, b) => a + b) / rows.length);
+    t.diagnostic(`${stage} ${mode}: ${Math.min(...triangles)}–${Math.max(...triangles)} triangles, ${average} on average, ${Math.max(...calls)} draws at most, over ${rows.length} places`);
+    assert.ok(rows.length > 250);
+    assert.ok(Math.max(...triangles) <= most, stage + " " + mode + " " + Math.max(...triangles));
+    assert.ok(Math.max(...calls) <= draws, stage + " " + mode + " " + Math.max(...calls));
+    assert.ok(average > 200_000 && rows.every(r => r.mirror > 40_000), "the coast and its reflection are really drawn");
+    assert.equal(last, first, "no shader or texture is built in the middle of a run");
+  }
+
+  // Warm code makes next to nothing for the garbage collector: no lists, no objects, only a few loose numbers.
+  await run(`rig.build("shiozaki","solo"); rig.go(r=>r.d>=600);
+    globalThis.frames=n=>{for(let i=0;i<n;i++){kaze.render(1/60,"play",1);kazeStage.draw()}}; frames(900)`);
+  await send("HeapProfiler.enable");
+  await send("HeapProfiler.startSampling", { samplingInterval: 256, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true });
+  await run("frames(200)");
+  const { profile } = await send("HeapProfiler.stopSampling");
+  const own = node => (node.callFrame.url.includes("/kazedrift/") ? node.selfSize : 0) + node.children.reduce((sum, n) => sum + own(n), 0), bytes = own(profile.head) / 200;
+  t.diagnostic(`${Math.round(bytes)} bytes a frame from the game's own code`);
+  assert.ok(bytes < 5000, bytes + " bytes a frame");
+  await send("Page.navigate", { url: "about:blank" });
+  assert.deepEqual(errors, []);
+});
+
+test("Shiozaki Night shines with its moon, lanterns and headlights, and speed lines respect reduced motion", { skip: !chrome && "Chrome is not installed", timeout: 240_000 }, async t => {
+  const { run, errors, send, load } = await open(t, { width: 960, height: 540, high: true });
+  await run(driver);
+  const night = await run(`(()=>{
+    rig.build("shiozaki","solo"); rig.go(r=>r.d>=1630);
+    const {p,w,h}=rig.pixels(), {camera,scene}=kazeStage, road=scene.getObjectByName("Wet road").material.uniforms;
+    // Where the moon stands in the picture, and the sky around it. A lantern may hang in front of some of it.
+    const at=camera.position.clone().addScaledVector(road.uMoon.value,1500).project(camera), x=Math.round((at.x*.5+.5)*w), y=Math.round((at.y*.5+.5)*h);
+    const patch=(x,y)=>{const c=[0,0,0];for(let j=-2;j<3;j++)for(let i=-2;i<3;i++){const k=((y+j)*w+x+i)*4;for(let q=0;q<3;q++)c[q]+=p[k+q]/25}return c};
+    const ring=Array.from({length:12},(_,i)=>{const a=i/12*Math.PI*2;return [Math.round(x+Math.cos(a)*h*.17),Math.round(y+Math.sin(a)*h*.17)]}).filter(([,y])=>y<h-3).map(at=>patch(...at)).sort((a,b)=>(a[2]-a[0])-(b[2]-b[0]));
+    // Which pixels change when something is taken out of the scene. The lower part of the picture is road.
+    const without=name=>{const all=scene.getObjectsByProperty("name",name), was=all.map(o=>o.layers.mask); all.forEach(o=>o.traverse(c=>{c.userData.mask=c.layers.mask;c.layers.mask=0}));
+      const q=rig.pixels().p; all.forEach(o=>o.traverse(c=>{c.layers.mask=c.userData.mask})); let road=0, air=0;
+      for(let k=0;k<p.length;k+=4){const warmer=(p[k]-p[k+2])-(q[k]-q[k+2]); if(warmer>18)k/4<w*h*.42?road++:air++} return {road:road/(w*h),air:air/(w*h)}};
+    const seen=Object.fromEntries(["Lanterns","Lanterns away","Lanterns mirrored","Lamp halos","Headlights","Fireflies","Trees: mirrored"].map(n=>[n,!!scene.getObjectsByProperty("name",n).find(o=>o.visible&&(o.isMesh?o.count!==0:true))]));
+    return {x,y,w,h,moon:patch(x-6,y-8),sky:ring[ring.length>>1],lanterns:without("Lanterns"),lights:without("Headlights"),seen,lamps:road.uLamps.value.filter(l=>l.w>0).length,rose:road.uLampHue.value.some(v=>v>0)};
+  })()`);
+  assert.ok(night.x > 0 && night.x < night.w && night.y > night.h / 2 && night.y < night.h, "the moon hangs in the picture");
+  assert.ok(night.moon.every(v => v > 200), "a bright moon, " + night.moon.map(Math.round));
+  assert.ok(night.sky[2] > night.sky[0] + 30 && night.sky[2] < 210, "in a deep blue sky, " + night.sky.map(Math.round));
+  assert.deepEqual(Object.values(night.seen), Array(7).fill(true), JSON.stringify(night.seen));
+  assert.ok(night.lanterns.air > 0.001 && night.lanterns.road > 0.003, "lanterns glow and run down the wet road: " + JSON.stringify(night.lanterns));
+  assert.ok(night.lights.air + night.lights.road > 0.0005, "vans light the mist: " + JSON.stringify(night.lights));
+  assert.ok(night.lamps >= 6 && night.rose);
+
+  // The same fast stretch with and without reduced motion.
+  const fast = `(()=>{
+    rig.build("aozora","solo"); const lines=()=>{const o=kazeStage.scene.getObjectByName("Speed lines");kazeStage.draw();return {visible:o.visible,level:o.material.uniforms.uLevel.value}};
+    const slow=(rig.go(r=>r.v*3.6>70),lines()), at=rig.go(r=>r.v*3.6>98&&(r.tuck||r.wind>.5),14);
+    return {slow,kmh:at.kmh,...lines(),wind:kazeStage.scene.getObjectByName("Wind").visible};
+  })()`;
+  const normal = await run(fast);
+  assert.ok(normal.kmh > 95 && normal.visible && normal.level > 0.3, "speed lines at full tilt: " + JSON.stringify(normal));
+  assert.equal(normal.slow.visible, false, "and none at cruising speed");
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  await load();
+  await run(driver);
+  const calm = await run(fast);
+  assert.ok(calm.kmh > 95 && !calm.visible && calm.level === 0, "no speed lines with reduced motion: " + JSON.stringify(calm));
+  await send("Page.navigate", { url: "about:blank" });
+  assert.deepEqual(errors, []);
+});
