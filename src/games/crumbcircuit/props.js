@@ -40,7 +40,7 @@ export function plant(k, c = TEAL, high = k.high) {
 // foot where the colour pooled.
 function glaze(colour) {
   const c = new T.Color(colour),
-    pale = c.clone().lerp(new T.Color("#e9fbf0"), 0.46),
+    pale = c.clone().offsetHSL(0.012, 0, 0.13),
     deep = c.clone().multiplyScalar(0.55),
     clay = new T.Color("#d9a878"),
     out = new T.Color();
@@ -48,9 +48,9 @@ function glaze(colour) {
     const x = p.getX(i),
       y = p.getY(i),
       a = Math.atan2(p.getZ(i), x);
-    const wave = 0.16 * Math.sin(a * 5) + 0.11 * Math.sin(a * 11 + 1.7) + 0.05 * Math.sin(a * 23);
+    const wave = 0.17 * Math.sin(a * 5) + 0.1 * Math.sin(a * 11 + 1.7);
     out.copy(c).lerp(deep, smooth(1.5, 0.25, y + wave));
-    out.lerp(pale, smooth(3.95, 4.5, y + wave) * 0.85);
+    out.lerp(pale, smooth(3.7, 4.6, y + wave));
     return out.lerp(clay, smooth(0.17, 0.1, y));
   };
 }

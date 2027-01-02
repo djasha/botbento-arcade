@@ -44,7 +44,7 @@ void main() {
   vec2 wide=aspect*.021;
   #else
   const mat2 spin=mat2(1.);
-  vec2 wide=aspect*.016;
+  vec2 wide=aspect*.0125;
   #endif
   for(int i=0;i<TAPS;i++){
     #ifdef RICH

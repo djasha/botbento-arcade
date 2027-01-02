@@ -72,7 +72,7 @@ function fleet(scene, options, high) {
       ],
     });
     scene.add(car, shadow);
-    return { car, shadow };
+    return { car, shadow, paint: colors[slot] };
   });
 }
 
@@ -268,7 +268,7 @@ export function createGame({
   const particles = trail(scene, !reducedMotion, high > 1);
   const rubber = wake(scene, fleetModels, reducedMotion);
   const shell = paddock(renderer?.domElement, race, split, options.difficulty);
-  const hud = instruments(renderer, race, options);
+  const hud = instruments(renderer, race, { ...options, reducedMotion, paint: fleetModels.map((m) => m.paint) });
   const lens =
     setDraw && !softwareRenderer(renderer)
       ? miniatureLens(renderer, high, track.id === "moon", reducedMotion)
