@@ -59,7 +59,8 @@ void main() {
   }
   float k = 1. / float(TAPS);
   colour=mix(original,colour/weight,clamp(.23+farBlur*1.35+closeBlur*.87+speed*edge,0.,1.));
-  colour*=1.-min(.43,blocked*k*.84);
+  // Far away the same test would only pencil an outline around each shelf.
+  colour*=1.-min(.43,blocked*k*.84)*(1.-smoothstep(16.,42.,z));
   colour+=glow*k*mix(.17,.33,night);
   // A subtle highlight shoulder and cool skylight in the shade.
   colour *= mix(vec3(1.,1.01,1.035),vec3(.95,.99,1.05),night);

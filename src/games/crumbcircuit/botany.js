@@ -3,77 +3,144 @@ import { grid, steps, ring } from "./toys-shape.js";
 import { PI, turn } from "./craft.js";
 import { randomSequence } from "./surfaces.js";
 
-// Ribbed, asymmetrical leaves curve out of the stalk and fold along the midrib.
-// Positions, normals and pigment are baked once with the rest of the set.
-export function frond(g, seed, length, width, rise, fall, plum = false) {
-  const phase = seed * 3.23;
+const greens = ["#1f5a2a", "#17614b", "#3f6a22", "#1b6b42", "#35591f"],
+  tips = ["#8cc63c", "#6fb765", "#b4c94a", "#a0d04e"];
+
+// Broad leaves arch out of the stalk and fold along the midrib. The outline is
+// geometry and the veins are drawn by the leaf material from `vein`.
+export function frond(g, seed, length, width, rise, fall, plum = false, shade = 1) {
+  const phase = seed * 3.23,
+    small = length < 1.2;
   const point = (u, t) => {
-    const lobe = Math.pow(Math.sin(PI * Math.pow(u, 0.74)), 0.8);
-    const spread = width * lobe * (1 + 0.07 * Math.sin(u * 19 + phase));
-    const ribs = Math.cos(u * 34 - 2.65 * Math.abs(t));
+    const lobe = Math.sin(PI * u ** 0.72) ** 0.72 * (1 - 0.18 * u * u);
+    const spread = width * lobe * (1 + 0.035 * Math.sin(u * 9 + phase + (t > 0 ? 1.7 : 0)));
+    const side = Math.abs(t);
     return [
-      length * (u + 0.092 * t * t * lobe),
+      length * (u - 0.05 * side * lobe * (1 - u)),
       rise * u -
         fall * u * u +
-        spread * (0.4 * Math.abs(t) - 0.31 * t * t + 0.36 * t * Math.sin(phase + u * 1.5) + 0.055 * ribs),
-      t * spread + width * 0.24 * Math.sin(u * 5 + phase) * u,
+        spread * (0.52 * side - 0.3 * t * t + 0.2 * t * Math.sin(phase + u * 1.5)) +
+        width * 0.07 * Math.sin(u * 13 + phase + t * 1.4) * t * t,
+      t * spread + width * 0.24 * Math.sin(u * 3.4 + phase) * u,
     ];
   };
-  const n = 14,
-    cols = 8;
+  const n = small ? 9 : g.high > 1 ? 26 : g.high ? 18 : 11,
+    cols = small ? 4 : g.high > 1 ? 10 : g.high ? 8 : 6;
   const leaf = grid(steps(0.002, 0.999, n), steps(-1, 1, cols), point);
+  const vein = new Float32Array((n + 1) * (cols + 1) * 3);
+  const at = (i) => [Math.floor(i / (cols + 1)) / n, (2 * (i % (cols + 1))) / cols - 1];
+  for (let i = 0; i < vein.length / 3; i++) vein.set([...at(i), 0.5], i * 3);
+  leaf.setAttribute("vein", new T.BufferAttribute(vein, 3));
   const c = new T.Color(),
-    base = new T.Color(plum ? "#823545" : ["#245c27", "#17654d", "#4e7624", "#1b7347", "#435c29"][seed % 5]);
-  const bright = new T.Color(plum ? "#f99062" : ["#92cc39", "#76be69", "#c1d651", "#aad753"][seed % 4]);
+    base = new T.Color(plum ? "#823545" : greens[seed % 5]),
+    bright = new T.Color(plum ? "#f99062" : tips[seed % 4]);
   g.add(
     leaf,
     (_, i) => {
-      const u = Math.floor(i / (cols + 1)) / n,
-        v = i % (cols + 1);
-      const rib = 0.085 * Math.cos(32 * u - 3 * Math.abs(v / 4 - 1));
+      const [u, t] = at(i);
       return c
         .copy(base)
-        .lerp(bright, Math.min(0.94, Math.max(0.03, (v === 4 ? 0.37 : 0.0) + 0.44 * u + rib + 0.037 * v)));
+        .lerp(bright, 0.16 + 0.46 * u + 0.16 * t * t + 0.06 * Math.sin(phase + t * 2))
+        .multiplyScalar(shade * (0.5 + 0.5 * Math.min(1, u * 5)));
     },
     null,
     null,
     1,
     "leaf",
   );
-  g.line(
-    plum ? "#ebad73" : "#91ab4b",
-    [point(0.002, 0), point(0.3, 0), point(0.65, 0), point(0.93, 0)],
-    Math.max(0.009, width * 0.018),
+  if (!small)
+    g.line(
+      plum ? "#ebad73" : "#93b052",
+      [0.002, 0.25, 0.5, 0.75].map((u) => point(u, 0).map((v, axis) => v - (axis === 1 ? width * 0.012 : 0))),
+      Math.max(0.009, width * 0.022),
+      "leaf",
+      7,
+    );
+}
+
+// Five soft lobes around a heart-shaped base, as on real ivy.
+const LOBES = [
+  [0, 1, 0.5],
+  [0.98, 0.76, 0.42],
+  [-0.98, 0.76, 0.42],
+  [1.98, 0.5, 0.5],
+  [-1.98, 0.5, 0.5],
+];
+function ivyLeaf(g, seed, size, shade) {
+  const rows = g.high > 1 ? 7 : g.high ? 5 : 3,
+    n = g.high > 1 ? 72 : g.high ? 48 : 22;
+  const edge = (a) => {
+    let r = 0.3;
+    for (const [at, length, w] of LOBES) {
+      const d = Math.atan2(Math.sin(a - at), Math.cos(a - at));
+      r = Math.max(r, 0.3 + (length - 0.3) * Math.exp(-((Math.abs(d) / w) ** 1.5)));
+    }
+    return r * (1 - 0.35 * Math.max(0, -Math.cos(a) - 0.72) * 3);
+  };
+  const flat = [];
+  const leaf = grid(
+    [0.002, ...steps(0, 1, rows).slice(1)],
+    ring(n),
+    (r, a) => {
+      const l = r * edge(a),
+        x = Math.sin(a) * l,
+        y = Math.cos(a) * l;
+      flat.push(x, y, 2.5);
+      const curl = 0.24 * Math.abs(x) - 0.34 * l * l + 0.05 * Math.sin(a * 3 + seed) * l;
+      return [x * size, -y * size, curl * size];
+    },
+    { wrap: true, out: () => [0, 0, 1] },
+  );
+  leaf.setAttribute("vein", new T.BufferAttribute(new Float32Array(flat), 3));
+  const c = new T.Color(),
+    base = new T.Color(greens[(seed * 3) % 5]),
+    bright = new T.Color(tips[seed % 4]);
+  g.add(
+    leaf,
+    (_, i) => {
+      const l = Math.hypot(flat[i * 3], flat[i * 3 + 1]);
+      return c
+        .copy(base)
+        .lerp(bright, 0.2 + 0.5 * l)
+        .multiplyScalar(shade * (0.62 + 0.38 * Math.min(1, l * 3)));
+    },
+    null,
+    null,
+    1,
     "leaf",
-    7,
   );
 }
-export function foliage(k, seed = 3, amount = 19) {
-  const rand = randomSequence(271 + seed * 79);
+
+export function foliage(k, seed = 3, high = k.high) {
+  const rand = randomSequence(271 + seed * 79),
+    amount = high > 1 ? 30 : high ? 21 : 17;
   for (let i = 0; i < amount; i++) {
     const a = turn * 0.381966 * i;
-    const ring = i / amount;
+    const level = i / amount;
     const g = k.group(0, 0, 0, a);
     const d = 0.27 + rand() * 1.14,
-      h = 0.21 + (3.5 + rand() * 1.21) * ring;
+      h = 0.21 + (3.5 + rand() * 1.21) * level;
     g.line(
-      "#48602d",
+      "#55702f",
       [
         [0, -0.2, 0],
         [d * 0.31, h * 0.68, 0],
         [d, h, 0],
       ],
-      0.04,
+      0.05,
       "leaf",
-      5,
+      6,
     );
+    // Lower leaves sit in the shade of the crown.
     frond(
       g.group(d, h, 0, [rand() * 0.84 - 0.42, rand() * 0.45, 0]),
       i + seed,
-      1.81 + 1.8 * rand() - 0.93 * ring,
-      0.45 + rand() * 0.49,
-      0.96 + 2.68 * ring + rand(),
+      1.95 + 1.8 * rand() - 0.93 * level,
+      0.5 + rand() * 0.42,
+      0.96 + 2.68 * level + rand(),
       1.72 - rand() * 0.75,
+      false,
+      0.6 + 0.4 * Math.min(1, level * 1.6),
     );
   }
 }
@@ -145,22 +212,33 @@ export function berry(k, high) {
 
 export function ivy(k, seed, span, leaves = 14) {
   const rand = randomSequence(seed + 168);
-  const points = [];
-  for (let i = 0; i <= leaves; i++) {
-    const u = i / leaves;
-    const x = span * (u - 0.5),
-      y = -span * 0.2 * Math.sin(u * PI),
-      z = 0.5 * Math.sin(u * 6);
-    points.push([x, y, z]);
-    if (i === leaves) continue;
-    const root = k.group(
-      x,
-      y,
-      z,
-      [rand() * 0.5 + 0.6, i % 2 ? -0.95 : -2.06, rand() - 0.45],
-      0.52 + rand() * 0.75,
+  const at = (u) => [span * (u - 0.5), -span * 0.2 * Math.sin(u * PI), 0.5 * Math.sin(u * 6)];
+  const count = Math.round(leaves * (k.high > 1 ? 3.4 : k.high ? 2.2 : 1.3));
+  for (let i = 0; i < count; i++) {
+    const u = (i + 0.3 + 0.5 * rand()) / count,
+      [x, y, z] = at(u),
+      side = i % 3 ? (i % 2 ? 1 : -1) : 0;
+    const drop = 0.25 + rand() * (side ? 0.4 : 0.9),
+      dx = side * (0.25 + rand() * 0.4),
+      dz = 0.28 + rand() * 0.4;
+    k.line(
+      "#6f8c3c",
+      [
+        [x, y, z],
+        [x + dx * 0.6, y - drop * 0.35, z + dz * 0.8],
+        [x + dx, y - drop, z + dz],
+      ],
+      0.022,
+      "leaf",
+      4,
     );
-    frond(root, seed + i, 1.8, 0.77, 0.53, 1.44);
+    // They overlap like tiles and turn a little toward the window.
+    ivyLeaf(
+      k.group(x + dx, y - drop, z + dz, [-0.45 + rand() * 0.5, side * 0.35 + rand() * 0.5 - 0.25, side * 0.5 + rand() * 0.5 - 0.25]),
+      seed + i,
+      0.72 + rand() * 0.62,
+      0.78 + 0.22 * rand(),
+    );
   }
-  k.line("#57772d", points, 0.052, "leaf", leaves * 2);
+  k.line("#6d7a3a", steps(0, 1, leaves).map(at), 0.06, "leaf", leaves * 2);
 }

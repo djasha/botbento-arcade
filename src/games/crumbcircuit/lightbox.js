@@ -80,20 +80,24 @@ export function surfaceLight(mat, id, finish = "paint") {
       : velvet || finish === "syrup" || finish === "leaf"
         ? finish
         : "plain";
-  mat.customProgramCacheKey = () => "crumb-2-" + variant + "-" + id;
+  const leaf = finish === "leaf";
+  mat.customProgramCacheKey = () => "crumb-3-" + variant + "-" + id;
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader =
       "varying vec3 setPoint;\n" +
+      (leaf ? "attribute vec3 vein;\nvarying vec3 vVein;\n" : "") +
       shader.vertexShader.replace(
         "#include <project_vertex>",
         `
       #include <project_vertex>
       setPoint=(modelMatrix*vec4(transformed,1.)).xyz;
+      ${leaf ? "vVein=vein;" : ""}
     `,
       );
     shader.fragmentShader =
       `
       varying vec3 setPoint;
+      ${leaf ? "varying vec3 vVein;" : ""}
       float fleck(vec3 v) {
         v=fract(v*vec3(.1031,.1029,.0973));
         v+=dot(v,v.yzx+33.33);
@@ -106,9 +110,34 @@ export function surfaceLight(mat, id, finish = "paint") {
           `
       #include <color_fragment>
       vec3 p=setPoint;
-      float tooth=fleck(floor(p*${velvet ? "58." : "93."}))-.5;
       float closeUp=1.-smoothstep(8.,30.,length(vViewPosition));
-      diffuseColor.rgb*=1.+tooth*closeUp*${velvet ? ".26" : finish === "syrup" ? ".05" : ".11"};
+      ${
+        leaf
+          ? `
+        // Veins: one rib with swept branches, or five rays on ivy.
+        vec2 fine=fwidth(vVein.xy);
+        float side=abs(vVein.y), rib=0., branch=0., swell=0.;
+        if(vVein.z>1.5){
+          vec2 q=vec2(abs(vVein.x),vVein.y);
+          float l=length(q), w=.02*(1.15-l), soft=max(fine.x,fine.y)*1.4+.004, d=q.y>0.?q.x:9.;
+          d=min(d,dot(q,vec2(.83,.557))>0.?abs(dot(q,vec2(.557,-.83))):9.);
+          d=min(d,dot(q,vec2(.917,-.398))>0.?abs(dot(q,vec2(.398,.917))):9.);
+          rib=1.-smoothstep(w,w+soft,d);
+          swell=smoothstep(.0,.16,d)*2.-1.;
+        } else if(vVein.z>0.){
+          float run=vVein.x*8.5-side*1.7, blur=fine.x*8.5+fine.y*1.7;
+          float d=abs(fract(run)-.5), keep=1.-smoothstep(.18,.6,blur);
+          branch=(1.-smoothstep(.03,.08+blur*1.3,d))*(1.-side*.75)*keep;
+          rib=1.-smoothstep(.035,.05+fine.y*1.5,side);
+          swell=-cos(run*6.2831853+3.14159)*keep;
+        }
+        diffuseColor.rgb*=1.+.11*swell;
+        diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.55,1.42,1.15)+vec3(.02,.03,.005),max(rib*.8,branch*.5));
+      `
+          : `
+      float tooth=fleck(floor(p*${velvet ? "58." : "93."}))-.5;
+      diffuseColor.rgb*=1.+tooth*closeUp*${velvet ? ".26" : finish === "syrup" ? ".05" : ".11"};`
+      }
     `,
         )
         .replace(
@@ -116,7 +145,14 @@ export function surfaceLight(mat, id, finish = "paint") {
           `
       #include <normal_fragment_maps>
       ${
-        skin
+        leaf
+          ? `
+        // Each panel between two veins is softly quilted.
+        vec3 gx=dFdx(vViewPosition), gy=dFdy(vViewPosition), rx=cross(gy,normal), ry=cross(normal,gx);
+        float area=dot(gx,rx), lift=swell*.045*closeUp;
+        normal=normalize(abs(area)*normal-sign(area)*(dFdx(lift)*rx+dFdy(lift)*ry));
+      `
+          : skin
           ? `
         float skin = fleck(floor(p*26.));
         normal=normalize(normal+vec3(skin-.5,tooth,.0)*.155*closeUp);
@@ -149,8 +185,12 @@ export function surfaceLight(mat, id, finish = "paint") {
       ${
         finish === "leaf"
           ? `
-        float translucency=smoothstep(.15,.83,abs(normal.z));
-        reflectedLight.indirectDiffuse+=diffuseColor.rgb*vec3(.68,1.02,.35)*(.44+.5*translucency)*(.58+.48*mottling);
+        // Sun behind a leaf comes through it, warmer and brighter between the veins.
+        float through=1.-.55*max(rib,branch*.6);
+        #if NUM_DIR_LIGHTS > 0
+          reflectedLight.directDiffuse+=diffuseColor.rgb*vec3(.95,1.05,.3)*directionalLights[0].color*max(0.,-dot(normal,directionalLights[0].direction))*.16*through*energy;
+        #endif
+        reflectedLight.indirectDiffuse+=diffuseColor.rgb*vec3(.55,.85,.3)*(.38+.3*mottling)*through;
       `
           : ""
       }
