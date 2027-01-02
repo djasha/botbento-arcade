@@ -33,7 +33,7 @@ test("game tiles leave no gaps on four or two columns, whatever a filter returns
 test("2P Co-Op shows exactly the local pairs, independently of genre and multiplayer", () => {
   assert.equal(categories.coop.label, "2P Co-Op");
   assert.deepEqual(titles.filter(categories.coop.matches).map(g => g.id).sort(),
-    ["bentokitchen", "crumbcircuit", "ironveil", "mosslight", "pawsfury", "starlight", "turbokart"]);
+    ["bentokitchen", "crumbcircuit", "ironveil", "kazedrift", "mosslight", "pawsfury", "starlight", "turbokart"]);
   assert.equal(categories.coop.matches({ coop: {} }), true);
   assert.equal(categories.coop.matches({ coop: null }), false);
 });
@@ -48,7 +48,7 @@ test("the printed gallery and game pages expose only supported capabilities and 
       assert.equal(badges.includes("2 Joysticks"), !!g.coop, g.id);
       assert.equal(badges.includes("2P Co-Op"), !!g.coop && g.coop.kind !== "versus", g.id);
       assert.equal(badges.includes("2P Versus"), g.coop?.kind === "versus", g.id);
-      assert.equal(badges.includes("Split-Screen"), ["turbokart", "mosslight", "crumbcircuit"].includes(g.id), g.id);
+      assert.equal(badges.includes("Split-Screen"), ["turbokart", "mosslight", "crumbcircuit", "kazedrift"].includes(g.id), g.id);
     }
     assert.equal(hero.includes(`href="./${g.id}.html#local2p"`), !!g.coop);
     assert.equal(hero.includes("Play Online / Join Code"), !!g.coop?.onlineLockstep);

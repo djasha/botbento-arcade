@@ -17,6 +17,7 @@ import { createSimulation as createProvingRun } from "./games/blockzero/proving.
 
 import { createSimulation as kitchen } from "./games/bentokitchen/sim.js";
 import { createRace as crumbs } from "./games/crumbcircuit/sim.js";
+import { createRace as kaze } from "./games/kazedrift/sim.js";
 import { createRace as kart } from "./games/turbokart/sim.js";
 import { createSimulation as brawl } from "./games/pawsfury/sim.js";
 import { createSimulation as mosslight } from "./games/mosslight/sim.js";
@@ -33,6 +34,7 @@ export function createSimulation({ game, seed, difficulty, picks }, finish) {
   switch (only) {
     case "bentokitchen": return kitchen({ ...config, options });
     case "crumbcircuit": return crumbs({ ...config, options });
+    case "kazedrift": return kaze({ ...config, options });
     case "turbokart": return kart({ ...config, options });
     case "pawsfury": return brawl({ ...config, options });
     case "mosslight": return mosslight({ ...config, options });
