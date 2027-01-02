@@ -44,7 +44,7 @@ export const collection = [
   [mosslight, "mosslight", "Puzzle adventure", "Lantern gold", "Link two lanterns to wake a stone giant."],
   [starlight, "starlight", "Fashion & rhythm", "Runway pink", "Tailor two looks and strike a pose on the beat."],
   [wash, "nitrowash", "Desert racing", "Weathered turquoise", "Race six war-cars through a flooded red canyon."],
-  [crumbs, "crumbcircuit", "Toy car racing", "Candy red", "Dodge a kitten on three household tracks."],
+  [crumbs, "crumbcircuit", "Toy car racing", "Candy red", "Dodge a kitten on four household tracks."],
   [kaze, "kazedrift", "Downhill racing", "Coral", "Skate a wet coast road from the clouds to the harbour."],
 ].map(([meta,id,genre,paint,intro],i)=>({
   ...meta, id, genre, paint, intro, number:String(i+1).padStart(2,"0"),
