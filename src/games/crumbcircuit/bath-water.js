@@ -162,8 +162,12 @@ export function bathwater(scene, track, floats, high) {
           float lap=.5+.5*sin(bathTime*.9+wet.x*.31+sin(wet.z*.23+bathTime*.4)*2.);
           float drift=sin(wet.x*.17+bathTime*.07+2.*sin(wet.z*.11))*sin(wet.z*.19-bathTime*.05+1.6*sin(wet.x*.13));
           float cover=near.r*near.r*(.95+.12*lap)+near.g*.86+max(0.,drift-.84)*.9;
-          cells=raft(wet.xz*1.55+ripple.xz*1.4);
-          vec4 tiny=raft(wet.xz*4.3+3.);
+          // Open water skips the bubbles.
+          vec4 tiny=vec4(0.,1.,0.,0.);
+          if(cover>.3){
+            cells=raft(wet.xz*1.55+ripple.xz*1.4);
+            tiny=raft(wet.xz*4.3+3.);
+          }
           float lacing=.3*(1.-smoothstep(.0,.5,cells.y-cells.x))+.16*tiny.x;
           suds=smoothstep(.7,.79,cover-lacing*.6+.1*cells.x);
           float veil=smoothstep(.34,.74,cover)*(1.-smoothstep(.02,.13,cells.y-cells.x))*fine;

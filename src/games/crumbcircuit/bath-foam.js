@@ -141,11 +141,14 @@ export function foamMaterial(instanced = false) {
           "#include <normal_fragment_maps>",
           `#include <normal_fragment_maps>
         float nearby=1.-smoothstep(5.,26.,length(vViewPosition));
-        vec4 b=pack(sudsAt*3.1),s=pack(sudsAt*8.3+4.);
-        vec3 bump=b.xyz*.78*nearby+s.xyz*.42*nearby*nearby;
-        normal=normalize(normal+(viewMatrix*vec4(bump,0.)).xyz);
-        float crease=smoothstep(.13,.42,b.w)*nearby;
-        diffuseColor.rgb*=1.-vec3(.3,.2,.14)*crease;`,
+        // Distant suds are only a few pixels tall. Spend the detail up close.
+        if(nearby>.01){
+          vec4 b=pack(sudsAt*3.1);
+          vec3 bump=b.xyz*.78*nearby;
+          if(nearby>.3)bump+=pack(sudsAt*8.3+4.).xyz*.42*nearby*nearby;
+          normal=normalize(normal+(viewMatrix*vec4(bump,0.)).xyz);
+          diffuseColor.rgb*=1.-vec3(.3,.2,.14)*smoothstep(.13,.42,b.w)*nearby;
+        }`,
         )
         .replace(
           "#include <lights_fragment_end>",
@@ -305,7 +308,7 @@ export function carpets(scene, track, high) {
       { c: [-0.16, 0, -0.62], r: [0.56, 0.48, 0.56] },
     ],
     0.16,
-    high ? 9 : 7,
+    high ? 8 : 6,
     foamTone,
   );
   const material = foamMaterial(true);
