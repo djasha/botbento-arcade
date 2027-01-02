@@ -6,7 +6,7 @@ import { drawMapBlueprint } from "./map-blueprint.js";
 import { BADGED, COMBAT_MEDALS, createBannerQueue, createMedalQueue, crest, medalDetail, medalTriggers } from "./medals.js";
 import { killcam } from "./spectator.js";
 import { ACHIEVEMENT_XP, ACHIEVEMENTS, CAMOS } from "./awards.js";
-import { MODES, SKY, STREAKS } from "./sim.js";
+import { MODES, SKY, STREAKS, ZONE_SECONDS } from "./sim.js";
 import { EXPLOSIVE, WEAPONS } from "./weapons.js";
 import { icon, gunIcon, skull } from "./icons.js";
 import { logo } from "./brand.js";
@@ -24,7 +24,143 @@ export function deathDetails({weapon,zone,distance}) {
   };
 }
 const rewardName=id=>CAMOS.find(c=>c.need===id)?.name||ACHIEVEMENTS.find(a=>a.id===id)?.name;
-const teal="#4fe9da", coral="#ff6f5c", amber="#ffb84a";
+const teal="#4fe9da", coral="#ff6f5c", amber="#ffb84a", emerald="#3df0aa", crimson="#ff4560";
+// The fight: health, the weapon dock, the score and the vehicle card, cut from one sheet of obsidian with a steel rim.
+// No blur behind them, they stand for the whole match. The score is three pieces: a wing for each side, leaning in on the clock.
+// The blocks at the end give each part a place of its own on the smallest phones.
+const combatStyle=`.bz.hud{
+  --steel:linear-gradient(118deg,#eef8ff,#8b9fab 14%,#3a4852 38%,#9bafba 56%,#44525c 78%,#dbe8ef) 1;
+  --sheen:linear-gradient(#ffffff24,#ffffff08 42%,#0000 42.5%);
+  & :is(.vitals,.arsenal,.telemetry){--a:0px;--b:0px;isolation:isolate;background:none;border:0;box-shadow:none;clip-path:none}
+  & :is(.vitals,.arsenal,.telemetry):before{content:"";position:absolute;z-index:-1;inset:0;border:1px solid;border-image:var(--steel);
+    clip-path:polygon(var(--a) 0,calc(100% - var(--b)) 0,100% var(--b),100% 100%,0 100%,0 var(--a));
+    background:linear-gradient(to top left,#0000 calc(50% - 1px),#b9cad4 0 calc(50% + .4px),#0000 0) 0 0/var(--a) var(--a) no-repeat border-box,
+      linear-gradient(to top right,#0000 calc(50% - 1px),#b9cad4 0 calc(50% + .4px),#0000 0) 100% 0/var(--b) var(--b) no-repeat border-box,
+      var(--sheen),radial-gradient(70% 130% at 0 100%,color-mix(in srgb,currentColor 20%,#0000),#0000),linear-gradient(150deg,#121c24e3,#070b10ed 60%)}
+  & :is(.hp b,.ammo :is(b,span),.match :is(b,strong,em)){font-variant-numeric:tabular-nums}
+  & .vitals{--b:1.1em;width:18em;padding:.5em 1em .95em 1.2em}
+  & .vitals:after{content:"";position:absolute;inset:0 auto 0 0;width:3px;background:currentColor;box-shadow:0 0 .8em currentColor}
+  & .pose{align-self:center;display:flex;align-items:center;gap:.4em;margin-left:auto;font:.94em/1 var(--num);letter-spacing:.1em;color:#d3e0e6}
+  & .pose svg{width:1.35em;height:1.35em}
+  & .pose em{font-style:normal}
+  & .life{height:.72em}
+  & .life i{background:linear-gradient(90deg,color-mix(in srgb,currentColor 62%,#03100c),currentColor 72%,color-mix(in srgb,currentColor 45%,#fff))}
+  & .ward{position:absolute;inset:auto 1em .42em 1.2em;height:3px;background:#62dcff2e;transform:skewX(-22deg)}
+  & .ward i{display:block;height:100%;transform-origin:left;background:#62dcff;box-shadow:0 0 6px #62dcff}
+  & .buff{left:0;background:#070b10e0;white-space:nowrap}
+  & .buff.shielded{color:#7fe3ff}
+  & .low,& .telemetry.critical{--steel:linear-gradient(118deg,#ffd5db,#ff4560 30%,#6e1422 60%,#ff7c8e) 1}
+  & .low .hp b{color:#ff6b80}
+  @media (prefers-reduced-motion:no-preference){& .low:not(.still):after{animation:bz-low .9s ease-in-out infinite}}
+
+  & .arsenal{--a:1.1em;gap:0;color:#dfeaf0}
+  & .belt{width:100%;gap:0;border-bottom:1px solid #ffffff26}
+  & .belt>span{flex:1 0 auto;height:4.5em;grid-template-rows:1fr 1.75em;background:none;clip-path:none;box-shadow:none}
+  & .belt>span+span{border-left:1px solid #ffffff1c}
+  & .belt svg{margin:.3em 0 0}
+  & .belt i{inset:0;background:linear-gradient(#ffb84a4d,#ffb84a0d)}
+  & .belt b{right:.4em;top:.42em;font-size:1em}
+  & .belt .ready{box-shadow:inset 0 -3px var(--gold)}
+  & .belt>.spent{opacity:.4}
+  & .reserve kbd{font-size:max(10px,.76em)}
+  & :is(.belt,.reserve) kbd[data-glyph]:not([data-face]){height:1.55em;min-width:1.55em;border-color:#d6eeff5c;border-bottom-width:1px;border-radius:3px;background:#0a1219;box-shadow:none;color:#e6f1f6}
+  & .weapons{width:100%;grid-template-columns:auto 1fr auto;gap:.3em 1.1em;padding:.5em 1em .75em 1.1em;background:none;border:0}
+  & .equipped>span{display:flex;align-items:center;justify-content:center;gap:.5em}
+  & .equipped>span:before{content:attr(data-slot);padding:.18em .42em .06em;font-size:.84em;letter-spacing:0;color:#0a1117;background:linear-gradient(#eef8ff,#9db1bc);text-shadow:none}
+  & .equipped>span[data-slot=""]:before{display:none}
+  & .ammo{display:grid;grid-template-columns:auto auto;align-items:end;gap:0 .45em}
+  & .ammo b{grid-row:span 2;min-width:1.24em;text-align:right;font-size:4.1em;line-height:.92}
+  & .ammo span{min-width:1.6em;line-height:1.05;color:#98abb5}
+  & .ammo:after{content:attr(data-state);grid-area:1/2;color:#ff6b80;font:.84em/1 var(--num);letter-spacing:.08em}
+  & .ammo[data-state=LOW]:after{color:var(--gold)}
+  & .blade :is(.ammo,.rounds){opacity:.3}
+
+  & .match>div:first-child{padding-inline:.5em;background:none;clip-path:none}
+  & .match :is(b,strong){position:relative;isolation:isolate}
+  & .match b{display:flex;align-items:center;justify-content:center;gap:.28em;width:3.1em}
+  & .match b:last-child{flex-direction:row-reverse}
+  & .match :is(b,strong):before{content:"";position:absolute;z-index:-1;inset:0;font-size:.408em}
+  & .match b:before{border:1px solid #c9dae34d;border-top-color:#e9f5fb8c;border-left:3px solid;transform:skewX(18.5deg);
+    background:var(--sheen),linear-gradient(90deg,color-mix(in srgb,currentColor 34%,#0000),#0000 88%),#080d12d6}
+  & .match b:last-child:before{transform:scaleX(-1) skewX(18.5deg)}
+  & .match .lead{text-shadow:0 0 .5em currentColor}
+  & .match b:after{content:attr(data-side);order:-1;font-size:.34em;letter-spacing:.12em;text-shadow:none}
+  & .match strong{width:3.9em;font-size:2em;line-height:1.48}
+  & .match strong:before{font-size:.5em;inset:0 calc(3px - .5em);clip-path:polygon(0 0,100% 0,calc(100% - 1em) 100%,1em 100%);
+    background:linear-gradient(90deg,#0000,#eef8ff 50%,#0000) 0 0/100% 1px no-repeat,var(--sheen),#05080ce8}
+  & .race{gap:3px;padding:0 1.5em;margin-top:4px;background:linear-gradient(90deg,#4fe9da3d calc(50% - 1.5px),#0000 0 calc(50% + 1.5px),#ff6f5c3d 0) content-box}
+  & .race i{height:4px}
+  & .match small{width:max-content;margin-top:.25em;padding:.25em 1.6em .12em;background:linear-gradient(90deg,#0000,#070b10c7 18% 82%,#0000)}
+  & .match p{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:.2em .55em;min-width:15.5em;max-width:none;margin-top:.15em;padding:.22em .7em .28em;white-space:nowrap;
+    border:1px solid color-mix(in srgb,currentColor 55%,#0000);background:linear-gradient(90deg,color-mix(in srgb,currentColor 26%,#0000),#0000 80%),#070b10e0;line-height:1}
+  & .match p:before{content:"";width:.56em;height:.56em;rotate:45deg;border:2px solid;background:currentColor}
+  & .match p.open:before{background:none}
+  & .match p span{color:white;text-align:left;overflow:hidden;text-overflow:ellipsis}
+  & .match p em{font-style:normal}
+  & .match p i{grid-column:1/-1;height:4px;overflow:hidden;background:#ffffff26}
+  & .match p u{display:block;height:100%;transform-origin:left;background:currentColor}
+  & .match p.contested i{background:repeating-linear-gradient(115deg,#ffb84a73 0 5px,#0000 0 10px)}
+
+  & .telemetry{--a:1.1em;--b:1.1em;width:min(94%,27em);padding:.62em 1.2em .7em;gap:.42em 1.1em}
+  & .telemetry strong{display:flex;align-items:center;gap:.6em;font-size:1.16em}
+  & .telemetry strong:before{content:"";width:1.35em;height:.72em;transform:skewX(-20deg);background:repeating-linear-gradient(90deg,currentColor 0 .25em,#0000 0 .5em);color:var(--mint)}
+  & .telemetry header b{clip-path:polygon(.3em 0,100% 0,calc(100% - .3em) 100%,0 100%);min-width:1.9em}
+  & .telemetry p b{font-size:3.3em}
+  &:not(.coarse) .telemetry p span{font-size:.95em}
+  & .telemetry .rail i{height:.72em;transform:skewX(-20deg);background:#ffffff21}
+  & .telemetry .power u{background:linear-gradient(90deg,#1c86e8,#62dcff 62%,#effcff)}
+  & .telemetry .power.hot u{background:linear-gradient(90deg,#ff6a1a,#ffc53d 62%,#fff8dc);box-shadow:0 0 12px #ffb02e}
+  & .telemetry .hull i{mask:repeating-linear-gradient(90deg,#000 0 calc(10% - 2px),#0000 0 10%)}
+
+  &.coarse .pose em{display:none}
+  &.coarse .pose svg{width:1.1em}
+  &.coarse .hp{gap:.2em}
+  &.coarse .hp small{letter-spacing:0}
+  &.coarse .ward{inset:auto .5em .18em}
+  &.coarse :is(.arsenal,.belt){gap:0}
+  &.coarse .belt{margin:0;border:0}
+  &.coarse .ammo:after{font-size:1em}
+  @container (width<700px) or (height<520px){
+    & .match b{width:2em}
+    & .match b:after{display:none}
+    & .match strong{width:3em}
+    & .match small{margin-top:.15em;padding:.2em .8em .1em}
+    & .match p{gap:.1em .55em;margin-top:.1em;padding:.14em .6em .18em}
+    & .match p i{height:3px}
+  }
+  @container (width<350px){&.coarse .belt>span{width:25px}}
+  @container (orientation:portrait) or (width>=740px){&.coarse .match-tools .bz-buy{max-width:none}}
+  @container (orientation:landscape) and (width<1080px){&.coarse:has(.bz-buy:not([hidden])) .buff{bottom:calc(100% + 49px)}}
+  &.battle:not(.coarse) .match-tools .bz-comms{top:42%}
+  @container (orientation:landscape) and (width>=600px) and (width<1080px){&.coarse.battle .match-tools .bz-comms{translate:10px 0}}
+  @container (orientation:landscape) and (width<600px){
+    &.coarse .match{left:calc(var(--edge) + 190px)}
+    &.coarse .prompt{left:auto;right:calc(var(--edge) + 277px);transform:none}
+    &.coarse:has(.match p:not([hidden])) .match small{display:none}
+    &.coarse:has(.match p:not([hidden])) .multi{margin-top:1.4em}
+    &.coarse:not(.battle) .medals:has(.medal){left:var(--edge);top:calc(var(--edge) + 156px);translate:none;margin:0!important}
+    &.coarse:not(.driving) .telemetry{left:var(--edge);top:calc(var(--edge) + 92px);translate:none;width:244px;font-size:12px}
+    &.coarse.battle:has(.telemetry:not([hidden])) :is(.radio,.line-banner){left:var(--edge);translate:0 60px}
+  }
+  @container (orientation:portrait) and (height<744px){
+    &.coarse .match-tools .bz-buy{margin-top:112px;max-width:112px;white-space:normal;font-size:11px}
+    &.coarse:has(.bz-comms:not([hidden])) .match-tools .bz-buy{left:auto;right:var(--edge)}
+    &.coarse.battle .match-tools .bz-comms{top:max(42%,calc(var(--info-top) + 161px))}
+    &.coarse.battle .ring-strip{right:100px;width:calc(100cqw - 196px)}
+    &.coarse:not(.driving) .telemetry{top:calc(var(--edge) + 148px);font-size:12px}
+    &.coarse.battle .staging{margin-top:10px}
+  }
+  @container (orientation:portrait) and (width<600px) and (height>=744px){
+    &.coarse.battle .staging{margin-top:6px}
+    &.coarse.battle .match-tools .bz-comms{top:42%}
+    &.coarse.battle:not(.driving) .telemetry{top:calc(var(--edge) + 166px)}
+    &.coarse.battle:not(.driving):has(.telemetry:not([hidden])) .staging{margin-top:22px}
+  }
+  @container (width<600px){&.coarse.battle:not(.driving):has(.telemetry:not([hidden])) .squad{visibility:hidden}}
+}
+@media (orientation:landscape) and (max-width:600px){.bz-touch [data-action=talk]{scale:.8;transform-origin:100% 0}}
+@keyframes bz-low{50%{opacity:.3}}
+`;
 /** The one-tap calls of the chat drawer: [what is sent, what the button says, its colour].
  * A team call sent in exactly these words also marks the caller on the radar (live.js). */
 export const QUICK_CALLOUTS=[["Enemy Spotted","Enemy","threat"],["Need Backup","Backup","threat"],["Push","Push","advance"],
@@ -118,6 +254,7 @@ const mark = (n,name,on) => { const k="_c"+name; if(n[k]!==!!on) { n[k]=!!on; n.
 const tint = (n,c) => style(n,"_color",c);
 // Signal bars for each quality the line monitor names, and how long the good news stays.
 const LEVELS = { excellent: 4, good: 3, fair: 2, poor: 1 }, RESTORED = 1.8;
+const attr = (n,k,v) => { if(n[k]!==v) { n[k]=v; n.setAttribute(k,v); } };
 const transform = (n,v) => style(n,"_transform",v);
 const fade = (n,v) => style(n,"_opacity",v);
 const place = (n,p) => {
@@ -145,6 +282,18 @@ export function rideReadout(a,above=a.y,climb=a.lift??0) {
   // The climb bar grows out of its middle, to the right while climbing and to the left while sinking.
   return {...base,altitude:Math.max(0,Math.round(above)),label:"CLIMB",from:.5+Math.min(0,k)/2,to:.5+Math.max(0,k)/2,state:(up>0?"+":"")+up+" M/S",hot:false};
 }
+
+/** The ammunition in hand: amber for the last quarter of a magazine, crimson once it is empty or out of the gun. */
+export const ammoState=({mag,size,reloading})=>reloading?"RELOAD":!(mag>0)?"EMPTY":mag<=size*.25?"LOW":"";
+/** How the player stands, and the sign for it. A hop off a kerb is no flight. */
+const POSES={
+  STAND:"M8 1a2 2 0 1 1 0 4 2 2 0 0 1 0-4ZM5 6h6l1 5h-2l-.5 5h-3L6 11H4Z",
+  SPRINT:"M1 3h3l4 5-4 5H1l4-5ZM8 3h3l4 5-4 5H8l4-5Z",
+  CROUCH:"M10 3a2 2 0 1 1 0 4 2 2 0 0 1 0-4ZM4 8h7l2 3-3 1 1 4H8l-2-3H2v-2h2Z",
+  SLIDE:"M3 5a2 2 0 1 1 0 4 2 2 0 0 1 0-4ZM6 8l4 2 5 1v2H8L4 11ZM1 14h14v1H1Z",
+  AIRBORNE:"M8 1C4 1 1 4 1 7h14c0-3-3-6-7-6ZM2 8l5 4v3h2v-3l5-4h-2l-4 3-4-3Z"
+};
+export const poseOf=p=>p.chute || p.sky || !p.grounded && p.air>.25?"AIRBORNE":p.slide>0?"SLIDE":p.crouch?"CROUCH":p.sprint>.5?"SPRINT":"STAND";
 
 const SIZE=320;
 const rover="M-12 4V-5H3L8 0H12V5H9V8H5V5H-5V8H-9V5Z M-6-3V0H4L2-3Z";
@@ -396,8 +545,8 @@ export function createHud(root,{label,touch,on={}}) {
         <div class="sweep"><canvas width="${SIZE}" height="${SIZE}" aria-label="Tactical radar"></canvas><b></b></div>
         <div class="squad" role="group" aria-label="Squad status" hidden></div>
       </div>
-      <div class="match"><div><b></b><strong></strong><b></b></div><div class="race"><i></i><i></i></div><small></small><p></p></div>
-      <div class="vitals"><div class="buff"></div><div class="hp"><b></b><small>HP</small></div><div class="life"><u></u><i></i></div></div>
+      <div class="match"><div><b></b><strong></strong><b></b></div><div class="race"><i></i><i></i></div><small></small><p><span></span><em></em><i><u></u></i></p></div>
+      <div class="vitals"><div class="buff"></div><div class="hp"><b></b><small>HP</small><span class="pose"><svg aria-hidden="true" viewBox="0 0 16 16"><path fill="currentColor"/></svg><em></em></span></div><div class="life"><u></u><i></i></div><div class="ward" hidden><i></i></div></div>
       <div class="arsenal"><div class="belt">${STREAKS.map((s,i)=>`<span data-streak="${i}" title="${s.name}"><i></i>${icon(s.id)}<b></b>${key("streak"+(i+1))}</span>`).join("")}<span class="throw"><i></i>${icon("frag")}<b></b><u>${key("frag")}${key("utility")}</u></span>
         <span class="skill" title="Operator ability"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6Z M7 12h3l2-5 2 10 1-5h3"/></svg>${key("ability")}</span>
         <span class="pin-hint" title="Tactical ping"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 3 11l9 10 9-10Z"/><circle cx="12" cy="11" r="2"/></svg>${key("ping")}</span></div>
@@ -835,6 +984,7 @@ export function createHud(root,{label,touch,on={}}) {
 }
 @keyframes bz-rake{from{clip-path:inset(0 0 0 100%)}to{clip-path:inset(0)}}
 @keyframes bz-shine{from{background-position:100% 0}}
+${combatStyle}
 .bz-touch:has(~.bz.hud.watching) button,.bz.hud.watching~.bz-touch button{display:none}
       </style>
       <div class="supply supply-toast" role="status" hidden><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M3 15a17 14 0 0 1 34 0H3L13 26M37 15 27 26M12 15Q13 4 20 1Q27 4 28 15M20 15V26"/><path d="M10 26H30V38H10ZM20 26V38" stroke="#ffcf69"/></svg><div><span></span><small></small></div></div>
@@ -938,7 +1088,9 @@ export function createHud(root,{label,touch,on={}}) {
       }
     }
   }
-  const [points,race,mode,zone]=get(".match").children,marker=get(".marker"),[left,timer,right]=points.children;
+  const [points,race,mode,zone]=get(".match").children,marker=get(".marker"),[left,timer,right]=points.children,[zoneName,zoneLeft,zoneBar]=zone.children;
+  const pose=get(".pose"), ward=get(".ward"), dockArea=get(".arsenal"), ammo=get(".ammo");
+  let goalShown=null, modeShown=null, warded=0;
   const buff=get(".buff"),hp=get(".hp b"),vitals=get(".vitals"),life=get(".life"),[ghost,health]=life.children, [mag,reserve]=get(".ammo").children,rounds=get(".rounds");
   const belt=get(".belt").children,secondary=get(".reserve div"),primary=get(".equipped div"),weapon=get(".equipped>span");
   const flinch=get(".flinch"),aim=get(".aim"),safe=get(".safe"),hit=get(".hit"),halo=hit.lastElementChild,badge=get(".badge"),[climb,reload,notice]=get(".prompt").children;
@@ -1914,13 +2066,19 @@ export function createHud(root,{label,touch,on={}}) {
       let mine=v.score[v.team],theirs=v.score[1-v.team];
       if(v.ffa) { mine=v.ranking.find(p=>p.id===v.me)?.kills??0; theirs=v.ranking.find(p=>p.id!==v.me)?.kills??0; }
       text(left,mine); text(right,theirs); bar(race.firstElementChild,mine/v.goal); bar(race.lastElementChild,theirs/v.goal);
-      text(mode,(MODES[v.mode]?.short||v.mode)+"  ·  First to "+v.goal);
+      mark(left,"lead",mine>theirs); mark(right,"lead",theirs>mine);
+      attr(left,"data-side",v.ffa?"YOU":v.team?"BRAVO":"ALPHA"); attr(right,"data-side",v.ffa?"RIVAL":v.team?"ALPHA":"BRAVO");
+      if (modeShown!==v.mode || goalShown!==v.goal) {
+        modeShown=v.mode; goalShown=v.goal;
+        text(mode,(v.mode==="tdm" || v.mode==="ffa"?MODES[v.mode].short:modeName(v.mode))+"  ·  First to "+v.goal);
+      }
     }
     visible(zone,z); visible(marker,z?.visible);
     if(z) {
       const color=z.contested||z.owner<0?amber:z.owner===v.team?teal:coral;
-      text(zone,(z.contested?"Contested":z.owner<0?"Capture":z.owner===v.team?"Defend":"Attack")+" · "+z.name+"  "+Math.ceil(z.left));
-      tint(zone,color);
+      text(zoneName,(z.contested?"Contested":z.owner<0?"Capture":z.owner===v.team?"Defend":"Attack")+" · "+z.name); text(zoneLeft,Math.ceil(z.left)+"s");
+      tint(zone,color); gauge(zoneBar.firstElementChild,(z.left||0)/ZONE_SECONDS);
+      mark(zone,"contested",z.contested); mark(zone,"open",!z.contested && z.owner<0);
       if(z.visible) { place(marker,z); tint(marker,color); text(marker,"◆ "+Math.round(z.distance)+" m"); }
     }
     connection(v);
@@ -1946,17 +2104,33 @@ export function createHud(root,{label,touch,on={}}) {
     const healing=v.hp>shown+.05;
     if(v.hp<shown) { if(trail<shown) trail=shown; shown=v.hp; wait=.32; } else shown+=(v.hp-shown)*Math.min(1,dt*9);
     if((wait-=dt)<0) trail+=(shown-trail)*Math.min(1,dt*7);
-    text(hp,Math.ceil(v.hp)); tint(vitals,v.hp<=30?coral:v.hp<=60?amber:teal); bar(health,shown/(v.maxHp||100)); bar(ghost,Math.max(trail,shown)/(v.maxHp||100)); mark(life,"mend",healing);
-    text(buff,v.shield>0 && v.overclock>0?"Shield + Overclock "+Math.ceil(v.overclock):v.shield>0?"Protected "+Math.ceil(v.shield):v.overclock>0?"Overclock "+Math.ceil(v.overclock):""); visible(buff,v.shield>0||v.overclock>0);
-    gun(primary,w.id); gun(secondary,v.other.id); text(weapon,w.name);
-    const lean=w.mag<=w.size*.25;
+    const low=v.hp<=30;
+    text(hp,Math.ceil(v.hp)); tint(vitals,low?crimson:v.hp<=60?amber:emerald); mark(vitals,"low",low); mark(vitals,"still",v.still); bar(health,shown/(v.maxHp||100)); bar(ghost,Math.max(trail,shown)/(v.maxHp||100)); mark(life,"mend",healing);
+    // The ranking holds the combatants themselves, so the stance is the one the match moves.
+    let self=null;
+    for(let i=0;i<v.ranking.length;i++) if(v.ranking[i].id===v.me) { self=v.ranking[i]; break; }
+    visible(pose,self && !v.ride);
+    if(pose._on) {
+      const now=poseOf(self);
+      if(pose._now!==now) { pose._now=now; pose.firstElementChild.firstElementChild.setAttribute("d",POSES[now]); text(pose.lastElementChild,now); }
+    }
+    const shield=v.shield>0, over=v.overclock>0;
+    warded=shield?Math.max(warded,v.shield):0; visible(ward,shield); if(shield) gauge(ward.firstElementChild,v.shield/warded);
+    visible(buff,shield||over); mark(buff,"shielded",shield);
+    if(buff._on) text(buff,over?(shield?"Shield + Overclock ":"Overclock ")+Math.ceil(v.overclock)+"s":(r?.dropShield>0?"Drop shield ":"Protected ")+Math.ceil(v.shield)+"s");
+    gun(primary,v.knife?"melee":w.id); gun(secondary,v.other.id); text(weapon,v.knife?"Katana":w.name);
+    attr(weapon,"data-slot",v.knife?3:self?.gun>=0?self.gun+1:""); mark(dockArea,"blade",v.knife);
+    const state=ammoState(w), lean=w.mag<=w.size*.25, tone=state==="LOW"?amber:state?crimson:"white";
+    attr(ammo,"data-state",state);
     text(mag,w.mag); text(reserve,w.reserve); variable(rounds,"--n",w.size); bar(rounds.firstElementChild,w.reloading||w.mag/w.size);
-    tint(rounds,w.reloading?amber:lean?coral:"white"); tint(mag,lean?coral:"white");
+    tint(rounds,tone); tint(mag,tone);
     for(let i=0;i<3;i++) {
       const n=belt[i],count=v.banked[i],need=STREAKS[i].need; mark(n,"ready",count);
       rise(n.firstElementChild,count?1:v.streak/need); text(n.children[2],count>1?"×"+count:count?"":Math.max(0,need-v.streak));
     }
     text(belt[3].children[2],v.frags); mark(belt[3],"spent",!v.frags);
+    // Only a server room runs the operators' abilities.
+    mark(belt[4],"spent",!v.online);
     const using=boarding._on || supply._on;
     visible(climb,v.mantle && !using);
     visible(reload,!v.mantle && !(using && kind==="gamepad") && !w.reloading && lean && w.reserve>0);
