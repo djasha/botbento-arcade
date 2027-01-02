@@ -156,8 +156,7 @@ function buildHeadWisps() {
     const t = (i * 0.618) % 1, { p, n } = headFrame(...at.set(-0.13 + 0.3 * t + 0.04 * strand(i), 1, 0.16 + 0.1 * strand(i + 9)).normalize());
     return { p, n, flow: new THREE.Vector3(1.5 * (t - 0.42), 0.4, 0.5), color: mix(FUR, DUSK, 0.4), length: 0.9 - 0.6 * Math.abs(t - 0.45), width: 0.022, lift: 1.5, curl: 0.5 };
   }));
-  // Brow and chin stay short; a few soft hairs still break the jaw line.
-  return fuse(parts);
+  return above(fuse(parts), -3.45);
 }
 
 function buildEar(side) {
@@ -340,7 +339,7 @@ function buildTail() {
     q.set(0, 0, 1).addScaledVector(along, -along.z).normalize(); b.crossVectors(along, q);
     const n = q.clone().multiplyScalar(Math.cos(a)).addScaledVector(b, Math.sin(a));
     return { p: c.clone().addScaledVector(n, size(t)), n, flow: along.clone(), color: dark(t), cream: white(t), length: 0.66, width: 0.022, lift: 0.42 };
-  }), -0.4)];
+  }), -0.25)];
 }
 
 export function createCat() {

@@ -255,7 +255,8 @@ export function createGame({
   const race = createRace({ options, seed, finish, sound }),
     track = race.track;
   const split = options.coopMode === "local2p" || options.mode === "botvbot";
-  const high = quality === "high";
+  // 0 keeps old machines smooth, 1 is the standard picture, 2 uses a strong graphics card.
+  const high = { high: 1, ultra: 2 }[quality] ?? 0;
   const room = buildRoom(scene, track, renderer, high, reducedMotion);
   const road = buildRoad(scene, track, high);
   const fleetModels = fleet(scene, options, high);
